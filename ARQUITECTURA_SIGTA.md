@@ -2,11 +2,11 @@
 
 **Sistema Integral de Gestión de Turnos y Atención Ambulatoria**  
 Estado: documento preparado para presentar como propuesta de versión 1.0; pendiente de aprobación humana y validaciones. Los componentes y mecanismos descritos son diseño, no funcionalidades implementadas.  
-Fecha: 2 de diciembre de 2026.
+Fecha de elaboración: 2 de diciembre de 2026 · Revisión documental: 3 de diciembre de 2026.
 
 ## 1. Alcance e inspección del repositorio
 
-Se revisó `rafaellopezotero-2025/sigta` en la rama remota predeterminada `main`: se recuperó `README.md` (`# sigta`) y la ruta remota `docs/ARQUITECTURA_SIGTA.md` no existe (404). El conector disponible no permitió enumerar el árbol completo. El workspace local contiene este documento en `docs/ARQUITECTURA_SIGTA.md`, pero no es un checkout Git y no tiene rama activa. Por eso no se puede afirmar que este archivo esté en el remoto ni asociarlo a una revisión/commit. No se encontraron archivos de aplicación o migraciones para conservar. La versión local es la versión de trabajo para aprobación y deberá integrarse al checkout del repositorio cuando se autorice.
+Se inspeccionó `rafaellopezotero-2025/sigta` en la rama remota `main`: `README.md` contiene `# sigta` y `ARQUITECTURA_SIGTA.md` está en la raíz del repositorio; la ruta `docs/ARQUITECTURA_SIGTA.md` no existe. El conector permite recuperar el documento raíz, aunque no enumerar todo el árbol. Al inicio de esta revisión, el checkout local `work/sigta` estaba limpio pero desactualizado: su `main` en `e75650e` adelantaba en un commit a la referencia local `origin/main` (`fb00af0`), pero contenía solo `README.md` y una arquitectura 0.1 bajo `docs/`, sin el documento raíz. Antes de trasladar esta revisión al checkout, la copia de trabajo `docs/ARQUITECTURA_SIGTA.md` coincidía con el documento remoto raíz. No se encontraron archivos de aplicación o migraciones en la instantánea local para conservar. El documento revisado se ubica ahora en la raíz del checkout como cambio local sin commit; esta revisión no publica ni sincroniza cambios en GitHub.
 
 El sistema se plantea para una institución ambulatoria, con posibilidad de más de una sede. Debe contemplar personal administrativo y de recepción, profesionales, administradores institucionales, auditores clínicos y pacientes. El portal de pacientes puede llegar después; desde el comienzo se prevé una asociación segura entre una cuenta Auth y uno o más pacientes (por representación legal validada), sin habilitar el portal como parte del MVP. Antes de modelar datos reales deben definirse alcance institucional, flujos clínicos, conservación documental, contingencia, responsables y requisitos normativos aplicables.
 
@@ -26,13 +26,27 @@ El sistema se plantea para una institución ambulatoria, con posibilidad de más
 
 1. **Navegador:** SPA React; formularios con validación de entrada y UX accesible. No es frontera de seguridad.
 2. **Entrada HTTPS:** proxy inverso (por ejemplo, Caddy o Nginx) termina TLS, aplica límites de tamaño/rate y enruta a la web o al gateway Supabase. No publicar puertos internos.
-  3. **API Supabase:** Kong como gateway; Auth emite JWT; PostgREST expone únicamente esquemas/API autorizados; Realtime se habilita solo donde exista necesidad y autorización RLS; Storage gestiona objetos privados.
+3. **API Supabase:** Kong como gateway; Auth emite JWT; PostgREST expone únicamente esquemas/API autorizados; Realtime se habilita solo donde exista necesidad y autorización RLS; Storage gestiona objetos privados.
 4. **Persistencia:** PostgreSQL con RLS, claves, constraints, índices y funciones acotadas. Supabase Storage usa PostgreSQL para metadatos y un backend de objetos configurado según la edición self-hosted elegida.
 5. **Operación:** Compose, secretos fuera del repositorio, copias de seguridad cifradas, monitorización, alertas y procedimientos documentados de recuperación.
 
 La SPA puede consumir PostgREST y Storage con el JWT del usuario. Las escrituras que requieran reglas de negocio transaccionales deben resolverse en constraints, funciones SQL seguras o una API de dominio acotada; no deben confiar en validaciones del cliente. Evitar duplicar reglas críticas entre componentes React.
 
 Para operaciones clínicas, reserva y modificación de sesiones con turnos se requiere una API de dominio SIGTA server-side como frontera de orquestación y captura de errores. La tecnología concreta y su alojamiento quedan por decidir. La API conserva el contexto autenticado del usuario, genera un `request_id` que el cliente no puede elegir y llama RPC autorizadas; no expone ni utiliza `service_role` en el navegador. Auth y otras operaciones expresamente autorizadas pueden conservar acceso directo. No se presupone auditoría propia de Kong o PostgREST.
+Antes de implementar, la API de dominio debe contar con un contrato técnico detallado, independiente de la tecnología que se seleccione. Como mínimo, debe especificar:
+
+1. Validación de firma, emisor, audiencia, expiración y demás claims pertinentes del JWT emitido por Supabase Auth.
+2. Identificación y preservación del usuario autenticado durante toda la operación; el cliente no puede suplantar actor ni `request_id`.
+3. Verificación de roles, permisos vigentes y alcance institucional/sede con datos autorizados del dominio.
+4. Operaciones de dominio y RPC permitidas, sus límites transaccionales y los invariantes que deben comprobarse en PostgreSQL.
+5. Separación entre operaciones ordinarias con contexto/permisos del usuario y operaciones privilegiadas acotadas, con credenciales server-side específicas y permisos mínimos.
+6. Manejo de errores esperados, errores técnicos, rollback y registro posterior a rollback cuando corresponda, sin divulgar detalles internos.
+7. Generación, propagación y persistencia correlacionada de `request_id` desde el ingreso hasta RPC, auditoría y logs técnicos.
+8. Idempotencia, alcance de claves, hash semántico, respuesta a repetición y tratamiento de reintentos.
+9. Validación de entradas y respuestas, límites de tamaño y minimización de datos sensibles.
+10. Auditoría de operaciones sensibles, lecturas clínicas, denegaciones y acciones privilegiadas.
+
+Este contrato es un requisito pendiente de especificación y validación; no selecciona framework, lenguaje ni mecanismo de despliegue. Ninguna credencial privilegiada se incorpora al frontend.
 
 ### 2.3 Diagrama de componentes
 
@@ -68,49 +82,52 @@ El modelo prioriza claves UUID, integridad referencial, marcas temporales con zo
 
 ```mermaid
 erDiagram
-  ORGANIZACION ||--o{ SEDE : contiene
-  AUTH_USERS ||--o| PERFIL_USUARIO : tiene
-  PERFIL_USUARIO ||--o{ USUARIO_ROL_SEDE : asignado
-  ROL ||--o{ USUARIO_ROL_SEDE : concede
-  SEDE ||--o{ USUARIO_ROL_SEDE : limita
-  PROVINCIA ||--o{ DEPARTAMENTO : contiene
-  DEPARTAMENTO ||--o{ LOCALIDAD : contiene
-  LOCALIDAD ||--o{ PACIENTE : domicilio
-  PACIENTE ||--o{ PACIENTE_CONTACTO : registra
-  PERFIL_USUARIO ||--o| PROFESIONAL : vincula
-  PROFESIONAL ||--o{ PROFESIONAL_ESPECIALIDAD : posee
-  ESPECIALIDAD ||--o{ PROFESIONAL_ESPECIALIDAD : clasifica
-  PROFESIONAL ||--o{ AGENDA : publica
-  SEDE ||--o{ AGENDA : aloja
-  AGENDA ||--o{ AGENDA_BLOQUE : define
-  ESPECIALIDAD ||--o{ AGENDA : ofrece
-  AGENDA ||--o{ AGENDA_EXCEPCION : ajusta
-  AGENDA ||--o{ AGENDA_SESION : genera
-  AGENDA_BLOQUE o|--o{ AGENDA_SESION : pauta
-  ESPECIALIDAD ||--o{ AGENDA_SESION : presta
-  AGENDA_EXCEPCION o|--o{ AGENDA_SESION : apertura_excepcional
-  TIPO_CONSULTA ||--o{ AGENDA_SESION : clasifica
-  PACIENTE ||--o{ TURNO : solicita
-  PROFESIONAL ||--o{ TURNO : atiende
-  ESPECIALIDAD ||--o{ TURNO : clasifica
-  SEDE ||--o{ TURNO : recibe
-  TIPO_CONSULTA ||--o{ TURNO : clasifica
-  CLAVE_IDEMPOTENCIA ||--o| TURNO : resultado
-  AGENDA_SESION ||--o{ TURNO : reserva
-  TURNO ||--o{ TURNO_ESTADO_HISTORIAL : cambia
-  PERMISO_SOBRETURNO ||--o{ USO_SOBRETURNO : autoriza
-  TURNO ||--o| USO_SOBRETURNO : consume
-  TURNO ||--o| RECEPCION : registra
-  TURNO ||--o| ATENCION : origina
-  PACIENTE ||--o{ ATENCION : recibe
-  PROFESIONAL ||--o{ ATENCION : documenta
-  ATENCION ||--o{ EVOLUCION : contiene
-  ATENCION ||--o{ DOCUMENTO_CLINICO : adjunta
-  PACIENTE ||--o{ DOCUMENTO_CLINICO : referencia
-  AUTH_USERS ||--o{ EVENTO_AUDITORIA : ejecuta
+  organizaciones ||--o{ sedes : contiene
+  auth_users ||--o| perfiles_usuario : tiene
+  perfiles_usuario ||--o{ usuario_rol_sede : asignado
+  roles ||--o{ usuario_rol_sede : concede
+  sedes ||--o{ usuario_rol_sede : limita
+  provincias ||--o{ departamentos : contiene
+  departamentos ||--o{ localidades : contiene
+  localidades ||--o{ pacientes : domicilio
+  pacientes ||--o{ paciente_contactos : registra
+  perfiles_usuario ||--o| profesionales : vincula
+  profesionales ||--o{ profesional_especialidad : posee
+  especialidades ||--o{ profesional_especialidad : clasifica
+  profesionales ||--o{ agendas : publica
+  sedes ||--o{ agendas : aloja
+  agendas ||--o{ agenda_bloques : define
+  especialidades ||--o{ agendas : ofrece
+  agendas ||--o{ agenda_excepciones : ajusta
+  agendas ||--o{ agenda_sesiones : genera
+  agenda_bloques o|--o{ agenda_sesiones : pauta
+  especialidades ||--o{ agenda_sesiones : presta
+  agenda_excepciones o|--o{ agenda_sesiones : apertura_excepcional
+  tipos_consulta ||--o{ agenda_sesiones : clasifica
+  pacientes ||--o{ turnos : solicita
+  profesionales ||--o{ turnos : atiende
+  especialidades ||--o{ turnos : clasifica
+  sedes ||--o{ turnos : recibe
+  tipos_consulta ||--o{ turnos : clasifica
+  claves_idempotencia ||--o| turnos : resultado
+  agenda_sesiones ||--o{ turnos : reserva
+  turnos ||--o{ turno_estado_historial : cambia
+  permisos_sobreturno ||--o{ usos_sobreturno : autoriza
+  turnos ||--o| usos_sobreturno : consume
+  turnos ||--o| recepciones : registra
+  turnos ||--o| atenciones : origina
+  pacientes ||--o{ atenciones : recibe
+  profesionales ||--o{ atenciones : documenta
+  atenciones ||--o{ evoluciones : contiene
+  atenciones ||--o{ documentos_clinicos : adjunta
+  pacientes ||--o{ documentos_clinicos : referencia
+  auth_users ||--o{ eventos_auditoria : ejecuta
 ```
 
-`AUTH_USERS` representa `auth.users` administrado por Supabase Auth; no se replica ni se modifica directamente desde la aplicación. Las tablas de negocio se ubican en un esquema expuesto cuidadosamente (por ejemplo `public` con grants mínimos) o en esquemas no expuestos mediante endpoints controlados. No almacenar datos clínicos en `user_metadata` o claims JWT editables por el usuario.
+`auth_users` representa `auth.users` administrado por Supabase Auth; no se replica ni se modifica directamente desde la aplicación. Las tablas de negocio se ubican en un esquema expuesto cuidadosamente (por ejemplo `public` con grants mínimos) o en esquemas no expuestos mediante endpoints controlados. No almacenar datos clínicos en `user_metadata` o claims JWT editables por el usuario.
+Los diagramas de esta sección y de la sección 14.2 son representaciones complementarias del mismo modelo lógico: aquí se presenta el núcleo inicial y en 14.2 se muestran las relaciones añadidas por la ampliación funcional. No son modelos independientes. El diccionario inicial de la sección 4 y el diccionario ampliado resumido de la sección 14.3 describen ese mismo modelo con distinto nivel y momento de detalle. Los identificadores de entidades en ambos diagramas siguen los nombres físicos de tablas en `snake_case` plural que usa el diccionario; `auth_users` es solo el alias gráfico de `auth.users`, administrada por Supabase.
+
+La convención canónica es `permisos_sobreturno`, `usos_sobreturno` y `eventos_auditoria`. `eventos_acceso_clinico` es una entidad distinta y específica para lecturas/descargas clínicas; no sustituye ni renombra la auditoría general. Ambas conservan correlación mediante `request_id` según el tipo de evento.
 
 ## 4. Diccionario de datos inicial
 
@@ -339,7 +356,7 @@ Este documento habilita una revisión de arquitectura. La implementación debe c
 
 ## 14. Identidad, recursos y entidades funcionales
 
-Esta revisión complementa y, cuando se indica, reemplaza los supuestos iniciales de las secciones anteriores. Mantiene React/TypeScript/Vite, PostgreSQL, Supabase self-hosted, Docker Compose y ausencia de dependencia de Lovable o Supabase Cloud.
+Esta ampliación complementa y, cuando se indica, precisa los supuestos iniciales de las secciones anteriores. Mantiene React/TypeScript/Vite, PostgreSQL, Supabase autohospedado en Ubuntu, Docker Compose y ausencia de dependencia de Lovable o Supabase Cloud.
 
 ### 14.1 Cuenta del paciente y representación
 
@@ -383,41 +400,41 @@ Relaciones del modelo ampliado (se suman al ER inicial; las entidades opcionales
 
 ```mermaid
 erDiagram
-  AUTH_USERS ||--o| CUENTAS_PACIENTE : autentica
-  CUENTAS_PACIENTE ||--o{ VINCULOS_CUENTA_PACIENTE : vincula
-  PACIENTE ||--o{ VINCULOS_CUENTA_PACIENTE : pertenece
-  PACIENTE ||--o{ PACIENTE_COBERTURAS : posee
-  COBERTURAS ||--o{ PACIENTE_COBERTURAS : cubre
-  ESPECIALIDAD ||--o{ AGENDA : ofrece
-  AGENDA ||--o{ AGENDA_SESIONES : genera
-  AGENDA_BLOQUE o|--o{ AGENDA_SESIONES : pauta
-  ESPECIALIDAD ||--o{ AGENDA_SESIONES : presta
-  AGENDA ||--o{ AGENDA_EXCEPCIONES : modifica
-  AGENDA_EXCEPCIONES o|--o{ AGENDA_SESIONES : apertura_excepcional
-  PROFESIONAL ||--o{ AGENDA_SESIONES : asignado
-  CONSULTORIO ||--o{ AGENDA_SESIONES : aloja
-  TIPO_CONSULTA ||--o{ AGENDA_SESIONES : clasifica
-  AGENDA_SESIONES ||--o{ TURNOS : admite
-  TIPO_CONSULTA ||--o{ TURNOS : snapshot_tipo
-  CLAVE_IDEMPOTENCIA ||--o| TURNOS : resultado
-  PROFESIONAL ||--o{ BLOQUEOS_RECURSOS : indisponible
-  CONSULTORIO ||--o{ BLOQUEOS_RECURSOS : indisponible
-  PROFESIONAL ||--o{ PERMISOS_SOBRETURNO : habilitado
-  ORGANIZACION ||--o{ CONFIGURACION_INSTITUCIONAL : configura
-  PACIENTE ||--o{ ANTECEDENTES_CLINICOS : registra
-  PACIENTE ||--o{ ALERGIAS : declara
-  PACIENTE ||--o{ DIAGNOSTICOS : presenta
-  ATENCION ||--o{ DIAGNOSTICOS : determina
-  ATENCION ||--o{ INDICACIONES : produce
-  PACIENTE ||--o{ TRATAMIENTOS : recibe
-  PACIENTE ||--o{ ESTUDIOS_COMPLEMENTARIOS : requiere
-  ATENCION ||--o{ ESTUDIOS_COMPLEMENTARIOS : indica
-  PACIENTE ||--o{ DERIVACIONES : tiene
-  DERIVACIONES ||--o{ SEGUIMIENTOS : genera
-  TRATAMIENTOS ||--o{ SEGUIMIENTOS : controla
-  AUTH_USERS ||--o{ NOTIFICACIONES : recibe
-  AUTH_USERS ||--o{ EVENTOS_ACCESO_CLINICO : actor
-  PACIENTE ||--o{ EVENTOS_ACCESO_CLINICO : recurso
+  auth_users ||--o| cuentas_paciente : autentica
+  cuentas_paciente ||--o{ vinculos_cuenta_paciente : vincula
+  pacientes ||--o{ vinculos_cuenta_paciente : pertenece
+  pacientes ||--o{ paciente_coberturas : posee
+  coberturas ||--o{ paciente_coberturas : cubre
+  especialidades ||--o{ agendas : ofrece
+  agendas ||--o{ agenda_sesiones : genera
+  agenda_bloques o|--o{ agenda_sesiones : pauta
+  especialidades ||--o{ agenda_sesiones : presta
+  agendas ||--o{ agenda_excepciones : modifica
+  agenda_excepciones o|--o{ agenda_sesiones : apertura_excepcional
+  profesionales ||--o{ agenda_sesiones : asignado
+  consultorios ||--o{ agenda_sesiones : aloja
+  tipos_consulta ||--o{ agenda_sesiones : clasifica
+  agenda_sesiones ||--o{ turnos : admite
+  tipos_consulta ||--o{ turnos : snapshot_tipo
+  claves_idempotencia ||--o| turnos : resultado
+  profesionales ||--o{ bloqueos_recursos : indisponible
+  consultorios ||--o{ bloqueos_recursos : indisponible
+  profesionales ||--o{ permisos_sobreturno : habilitado
+  organizaciones ||--o{ configuracion_institucional : configura
+  pacientes ||--o{ antecedentes_clinicos : registra
+  pacientes ||--o{ alergias : declara
+  pacientes ||--o{ diagnosticos : presenta
+  atenciones ||--o{ diagnosticos : determina
+  atenciones ||--o{ indicaciones : produce
+  pacientes ||--o{ tratamientos : recibe
+  pacientes ||--o{ estudios_complementarios : requiere
+  atenciones ||--o{ estudios_complementarios : indica
+  pacientes ||--o{ derivaciones : tiene
+  derivaciones ||--o{ seguimientos : genera
+  tratamientos ||--o{ seguimientos : controla
+  auth_users ||--o{ notificaciones : recibe
+  auth_users ||--o{ eventos_acceso_clinico : actor
+  pacientes ||--o{ eventos_acceso_clinico : recurso
 ```
 
 Las filas de agenda se materializan como sesiones concretas para poder aplicar bloqueos de rango y capacidad. `turnos.agenda_sesion_id` es obligatorio; `turnos` no tiene relación directa a `agendas`. Los campos de sesión repetidos en `turnos` son snapshots históricos: se validan contra `agenda_sesiones` al crear y quedan congelados. `tipo_consulta_id` debe coincidir con el tipo admitido en la sesión, salvo regla institucional explícita. Los catálogos/configuración se relacionan con la sede u organización por FK/ámbito; no se dibujan todas las FK de auditoría para mantener legible el diagrama.
@@ -486,7 +503,7 @@ reserve(session_id, patient_id, idempotency_key, request_hash, overbook_reason?)
   contar turnos activos que consumen capacidad
   si ocupados_ordinarios >= capacidad_ordinaria: SELECT permiso FOR UPDATE;
     validar vigencia, alcance, cuota permiso, tope extra de sesión, motivo y aprobador;
-    insertar uso_sobreturno inmutable (sin exceder ambos límites)
+    insertar en `usos_sobreturno` una fila inmutable (sin exceder ambos límites)
   insertar turno con estado inicial permitido; si pendiente, fijar reserva_expira_en=clock_timestamp()+TTL
   insertar transición inicial y evento de auditoría en la misma transacción
   guardar el resultado en clave idempotente
@@ -660,6 +677,7 @@ flowchart LR
 | Cambiar/cancelar sesión con turnos | RPC de gestión toma el bloqueo de sesión y recursos; procesa en bloque turnos afectados, historial y sesión sustituta/cancelación | No editar rango/recursos/capacidad sobre el mismo registro ni enviar notificación antes del commit; usar cola de salida y reintentos de entrega. |
 
 Los advisory locks son coordinación de todas las rutas de escritura, no una restricción declarativa universal. Constraints protegen conflictos dentro de su propia relación; para reglas entre sesiones y bloqueos de tablas distintas se requiere serialización común y revocar escrituras que la omitan. Un operador con privilegio superuser puede siempre saltar controles: se gestiona por separación, acceso nominal, logging y procedimientos, no se presenta como garantía RLS.
+**Protocolo común obligatorio de integridad (diseño):** toda escritura que pueda cambiar disponibilidad, capacidad o exclusividad de turnos debe pasar por el mismo protocolo transaccional de dominio: generación de sesiones, reserva, confirmación, cancelación, reprogramación, alta/cambio de bloqueos de agendas o consultorios, uso de sobreturnos y expiración/materialización. Cada operación debe adquirir los mismos locks por recurso en orden determinista, volver a validar bajo lock, aplicar constraints/RPC/transacción y persistir estados, historial y auditoría de forma coherente. No se habilitarán rutas alternativas de escritura directa que puedan eludir estas garantías. Estos mecanismos están propuestos, no implementados; su integridad deberá validarse mediante pruebas de concurrencia y rutas negativas antes de habilitar uso real.
 
 ### 22.3 Vencimiento y materialización de reservas pendientes
 
