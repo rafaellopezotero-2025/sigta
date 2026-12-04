@@ -4,6 +4,8 @@
 **Repositorio:** `rafaellopezotero-2025/sigta`  
 **Estado:** rama local de integración preparada; pendiente autorización expresa para commit.
 
+**Revalidación técnica aislada:** 4 de diciembre de 2026, ejecutada dentro de este worktree en Windows. Los resultados de esta revisión se distinguen de las comprobaciones registradas previamente en el checkout original.
+
 ## 1. Rama base y commit de origen
 
 - Rama base: `origin/main`.
@@ -70,16 +72,20 @@ No se detectaron cambios de contenido respecto del origen usado para la copia ni
 | Estado inicial del worktree | Limpio antes de copiar; sin colisiones de destino. |
 | Estado tras copiar | 35 rutas fuente nuevas, más este informe; sin archivos rastreados modificados. |
 | Hashes SHA-256 | 35/35 iguales. |
-| `git diff --check` | Código de salida 0. El comando no revisa archivos sin seguimiento; el resultado solo cubre diffs rastreados. |
-| `node scripts/check-secrets.mjs` | Aprobado: no detectó patrones conocidos; el script indica que no sustituye controles GitHub/CI. |
-| `pnpm install --frozen-lockfile` | Lockfile reconocido como actualizado y resolución omitida. La descarga de paquetes falló repetidamente con `ENOTFOUND` al acceder a `registry.npmjs.org`; se detuvieron los reintentos. Código de salida 1. No se modificaron manifiestos ni lockfile. |
-| `pnpm typecheck` | No completado: al no existir dependencias instaladas en el worktree, pnpm intentó resolver/descargar paquetes; las solicitudes fallaron con `ENOTFOUND` y se interrumpieron. |
-| `pnpm test` | No completado por el mismo bloqueo de descarga, antes de ejecutar Vitest. |
-| `pnpm build` | No completado por el mismo bloqueo de descarga, antes de ejecutar Vite/TypeScript. |
-| `pnpm check:secrets` | La invocación mediante pnpm quedó bloqueada por el intento automático de resolver dependencias. Su script equivalente se ejecutó directamente con Node y aprobó. |
-| `pnpm exec supabase config validate` | No completado en este worktree porque la CLI no quedó instalada. El `supabase/config.jsonc` copiado tiene el mismo hash que el archivo que había validado la CLI en el checkout original; aquella validación reportó configuración válida, 7 valores desconocidos y ningún error/advertencia. |
+| `pnpm --version` | `11.25.0`. |
+| `npm config get registry` | No ejecutable: PowerShell informó que `npm` no se reconoce; `Get-Command`/`where.exe` no encontraron el binario en PATH. |
+| `pnpm config get registry` | `https://registry.npmjs.org/`. |
+| `npm ping` | No ejecutable por el mismo motivo: npm no está disponible en esta sesión. |
+| `curl.exe -I --max-time 20 https://registry.npmjs.org/` | HTTP 200. |
+| `pnpm install --frozen-lockfile` | Aprobado en el worktree: lockfile actualizado, resolución omitida, 127 paquetes instalados desde el registro; código 0 con pnpm 11.25.0. No cambió el lockfile ni los manifiestos. |
+| `pnpm typecheck` | Aprobado en este worktree. |
+| `pnpm test` | Aprobado en este worktree: 12 pruebas. |
+| `pnpm build` | Aprobado en este worktree; Vite 8.4.1 generó la compilación de producción. |
+| `pnpm check:secrets` | Aprobado en este worktree; no detectó patrones conocidos. El script advierte que no sustituye controles GitHub/CI. |
+| `pnpm exec supabase config validate` | Aprobado en este worktree: configuración válida, 7 valores desconocidos, sin errores ni advertencias. |
+| `git diff --check` | Código de salida 0. El comando no revisa archivos sin seguimiento; no había diffs rastreados. |
 
-La salida de pnpm mostró repetidos errores `ENOTFOUND` contra paquetes y tarballs del registro. No se actualizó ninguna dependencia ni se modificó el lockfile para resolverlos. No se usaron dependencias del checkout original.
+En el primer intento de instalación de este worktree, antes de habilitar acceso de red para la ejecución aislada, pnpm devolvió repetidos `ENOTFOUND` contra `registry.npmjs.org`; el proceso se interrumpió sin cambios de manifiestos o lockfile. Tras habilitar red, la instalación y las verificaciones se completaron correctamente. No se cambiaron DNS, proxy, dependencias, versión de pnpm ni lockfile, y no se usaron dependencias del checkout original.
 
 ## 8. Hallazgos de seguridad
 
@@ -94,11 +100,14 @@ La salida de pnpm mostró repetidos errores `ENOTFOUND` contra paquetes y tarbal
 - El inventario de 35 archivos coincide exactamente con el informe de cierre; hashes iguales para todos.
 - Se confirmó que README y arquitectura permanecen excluidos y que sus versiones base en el worktree son las de `origin/main`.
 - La referencia local `origin/main` ya estaba en el commit 057bae0 antes de este trabajo, pero el comando `git fetch origin` volvió a fallar por resolución DNS. El worktree se basó en la referencia local que coincidía con el commit requerido.
-- Las pruebas que se habían reportado aprobadas en el checkout original no pudieron repetirse de forma aislada en el worktree por la falta de acceso al registro npm y de dependencias instaladas.
+- La primera instalación aislada falló con `ENOTFOUND`; tras habilitar acceso de red en la ejecución, la instalación congelada y todas las comprobaciones técnicas se repitieron y aprobaron en este worktree.
+- Los resultados actuales de typecheck, tests, build y Supabase CLI son de este worktree. No se usan como evidencia los resultados anteriores que se ejecutaron en el checkout original.
+- Las consultas solicitadas a npm no pudieron ejecutarse porque el binario npm no está disponible en esta sesión; se comprobó HTTP 200 con curl y el registry configurado de pnpm.
+- En una consulta de solo lectura posterior, GitHub informó que `main` avanzó a `ac20dfff4e6a7f104604dcbea80368ac22d4d290`, el commit documental que publica este informe. La referencia local `origin/main` del worktree sigue en `057bae0` y no se actualizó; por tanto, antes de abrir un PR habrá que actualizar/comparar la base para evitar que quede detrás de ese commit. No se hizo fetch, merge ni rebase en esta tarea.
 
 ## 10. Estado Git final
 
-- Rama activa del worktree: `integration/sigta-fase1-1`, basada en `origin/main`.
+- Rama activa del worktree: `integration/sigta-fase1-1`, basada en `origin/main` en `057bae0` al crear el worktree.
 - Sin cambios rastreados.
 - 35 archivos del scaffold/consolidación sin seguimiento y este informe sin seguimiento, pendientes de revisión y autorización.
 - Los directorios ignorados de dependencias/build no forman parte del diff.
@@ -107,9 +116,9 @@ La salida de pnpm mostró repetidos errores `ENOTFOUND` contra paquetes y tarbal
 
 ## 11. Dictamen
 
-**APTO CON OBSERVACIONES PARA SOLICITAR AUTORIZACIÓN DE COMMIT.**
+**APTO CON OBSERVACIONES PARA PRESENTAR MEDIANTE PR, DESPUÉS DE AUTORIZAR EL COMMIT Y ACTUALIZAR LA BASE.**
 
-La rama aislada y el inventario están preparados; las 35 copias coinciden byte por byte con sus fuentes y no se encontraron secretos conocidos. Sin embargo, typecheck, tests, build y validación Supabase CLI no pudieron completarse en el worktree porque el registro npm devolvió `ENOTFOUND`. Este bloqueo debe quedar visible al revisar y autorizar cualquier commit.
+La rama aislada y el inventario están preparados; las 35 copias coinciden byte por byte con sus fuentes y no se encontraron secretos conocidos. La instalación congelada, typecheck, tests, build, escáner y validación Supabase CLI aprobaron en este worktree. Antes de una PR aún se requiere autorización de commit y actualizar/comparar con la base remota actual, que avanzó un commit documental. Además, npm CLI no está disponible para ejecutar `npm config get registry` y `npm ping`; el acceso HTTPS se comprobó con HTTP 200 y pnpm apunta al registro oficial.
 
 Este dictamen no autoriza commit ni push del scaffold, despliegues ni el inicio de Fase 2. La publicación autorizada se limita a este informe.
 
