@@ -1,0 +1,61 @@
+AUDITORÍA TÉCNICA DE SIGTA FASE 1
+ARCHIVO 1 DE 3 — ESTADO GENERAL Y HALLAZGOS
+
+Repositorio: rafaellopezotero-2025/sigta
+Alcance: auditoría de solo lectura; no se modificó código ni arquitectura.
+
+1. ESTADO GENERAL
+
+El scaffold local tiene una base razonable para seguir trabajando en la interfaz, pero no está listo todavía para iniciar un módulo funcional con datos. Hay discrepancias de aprobación y versionado, falta infraestructura de pruebas de base de datos/RLS, y el API de dominio requerido por la arquitectura aún no está seleccionado ni implementado.
+
+La brecha principal es de repositorio: en el checkout local, `git ls-files` muestra solo `ARQUITECTURA_SIGTA.md` y `README.md` como archivos versionados; el código y la configuración de Fase 1 aparecen sin seguimiento. En la rama remota `main`, GitHub también devuelve 404 para `package.json`, `apps/web/package.json` y `supabase/config.jsonc`; el README remoto continúa siendo `# sigta`. Por lo tanto, el scaffold auditado no está disponible en GitHub.
+Repositorio remoto: https://github.com/rafaellopezotero-2025/sigta
+
+No se modificaron archivos. El estado Git al finalizar permanece igual al inicial de la auditoría: `README.md` y `ARQUITECTURA_SIGTA.md` modificados localmente, y el scaffold sin seguimiento.
+
+2. ASPECTOS TÉCNICAMENTE CORRECTOS
+
+- Frontend: `apps/web` usa React, TypeScript y Vite, con rutas, layout, estilos responsive y organización por `app`, `features`, `components` y `shared`. La estructura permite empezar una interfaz modular.
+  Evidencia: `apps/web/vite.config.ts`; `apps/web/src/`.
+- Dependencias: existe lockfile con versiones fijadas. React 19.3.1, React Router 8.5.3, Vite 8.4.1, Tailwind 4.3.5, Vitest 5.1.2, Supabase JS 2.120.0 y CLI 3.5.0 coincidían con versiones publicadas como actuales en el registro consultado.
+  Fuentes: https://www.npmjs.com/package/react?activeTab=versions ; https://www.npmjs.com/package/react-router?activeTab=versions ; https://www.npmjs.com/package/vite?activeTab=versions ; https://www.npmjs.com/package/%40supabase/supabase-js?activeTab=versions ; https://www.npmjs.com/package/supabase?activeTab=versions ; https://www.npmjs.com/package/tailwindcss?activeTab=versions ; https://www.npmjs.com/package/vitest?activeTab=versions
+- Supabase local: la CLI generó `supabase/config.jsonc`. JSONC es un formato válido; Supabase CLI lo genera desde la versión 3.4 y documenta compatibilidad desde CLI 3.1.
+  Fuente: https://supabase.com/docs/guides/local-development/cli/config-formats
+- Validación de configuración: se ejecutó `pnpm exec supabase config validate`. Resultado: `valid: true`, `complete: true`, sin errores ni advertencias. No se resolvieron variables `env()` ni se iniciaron servicios.
+- Separación de claves: `.env.example` solo nombra URL y publishable key públicas. El cliente crea Supabase JS únicamente con esas variables y no incluye `service_role`.
+  Evidencia: `.env.example`; `apps/web/src/shared/lib/supabase.ts`.
+- Migraciones: la CLI tiene migraciones habilitadas, pero no existen migraciones SQL ni datos semilla. Los README de esos directorios explican ese alcance.
+  Evidencia: `supabase/migrations/README.md`.
+
+3. INCONSISTENCIAS ENCONTRADAS
+
+CRÍTICA — El README afirma que la arquitectura está «aprobada», pero la arquitectura local dice que sigue pendiente de aprobación y que no autoriza la implementación. Esto puede inducir a tratar decisiones institucionales pendientes como aprobadas.
+Evidencia: `README.md`, línea 7; `ARQUITECTURA_SIGTA.md`, línea 4 y línea 906.
+
+IMPORTANTE — La estructura de referencia de la arquitectura todavía ubica `ARQUITECTURA_SIGTA.md` dentro de `docs/`, aunque el documento está en la raíz y el README enlaza a esa ubicación. Es una inconsistencia documental, no un bloqueo técnico.
+Evidencia: `ARQUITECTURA_SIGTA.md`, línea 253.
+
+IMPORTANTE — Supabase tiene seeds desactivados, pero `sql_paths` apunta a `./seed.sql`; el repositorio solo contiene `supabase/seed/README.md`. Al activar seeds, la ruta no coincide con el directorio preparado.
+Evidencia: `supabase/config.jsonc`, líneas 78–83.
+
+IMPORTANTE — La arquitectura enumera `supabase/tests/` para pruebas SQL/RLS, pero no existe ese directorio ni hay pruebas de permisos. Las dos pruebas actuales solo cubren validación de variables de entorno.
+Evidencia: estructura prevista en `ARQUITECTURA_SIGTA.md`, línea 242; `apps/web/src/shared/lib/env.test.ts`.
+
+IMPORTANTE — El directorio `backend/api-sigta` contiene documentación, no una API ejecutable. Esto coincide con que la tecnología está pendiente, pero la arquitectura requiere esa API server-side para reservas, cambios de sesión y operaciones clínicas auditadas.
+Evidencia: `backend/api-sigta/README.md`, línea 3; `ARQUITECTURA_SIGTA.md`, línea 35.
+
+IMPORTANTE — La validación de entorno permite configurar solo una de las dos variables: una URL sin clave o una clave sin URL hace que `hasSupabaseConfig` sea falso silenciosamente. Los tests no verifican ese caso.
+Evidencia: `apps/web/src/shared/lib/env.ts`, líneas 3–10.
+
+IMPORTANTE — El escáner de secretos cubre solo tres patrones, omite por completo `.env.example` y no detecta los formatos actuales `sb_secret_...` ni la asignación común `SUPABASE_SERVICE_ROLE_KEY=...`. Supabase indica que las claves secretas nuevas (`sb_secret_...`) tienen acceso elevado y recomienda migrar desde `service_role`, cuya retirada está prevista para comienzos de 2027.
+Evidencia: `scripts/check-secrets.mjs`, líneas 7–9.
+Fuentes: https://supabase.com/docs/guides/getting-started/api-keys ; https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys
+
+IMPORTANTE — `pnpm-workspace.yaml` excluye `lucide-react@1.87.0` del control de antigüedad mínima de publicación. pnpm 11 aplica por defecto una espera de 1.440 minutos; la exclusión permite saltarla para esa versión. Además, el proyecto fija pnpm 11.25.0, mientras que la versión 11.29.0 publicada después incluye correcciones de seguridad. Conviene revisar la excepción y actualizar el gestor a una versión corregida.
+Evidencia: `pnpm-workspace.yaml`, líneas 7–8; `package.json`, línea 5.
+Fuentes: https://pnpm.io/blog/releases/11.29.0 ; https://pnpm.io/blog/releases/11.0
+
+MEJORA — TypeScript está fijado en 5.9.3; la versión actual publicada es 7.0.2. Es una brecha de dos versiones mayores, pero no prueba una incompatibilidad: debería planificarse una actualización y probarla, no cambiarse automáticamente antes de conocer la compatibilidad del scaffold.
+Evidencia: `apps/web/package.json`, línea 32.
+Fuente: https://www.npmjs.com/package/typescript?activeTab=versions
+

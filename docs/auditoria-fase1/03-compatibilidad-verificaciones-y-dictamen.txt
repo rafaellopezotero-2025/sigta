@@ -1,0 +1,32 @@
+AUDITORÍA TÉCNICA DE SIGTA FASE 1
+ARCHIVO 3 DE 3 — COMPATIBILIDAD, VERIFICACIONES Y DICTAMEN
+
+Repositorio: rafaellopezotero-2025/sigta
+Alcance: auditoría de solo lectura; no se modificó código ni arquitectura.
+
+6. COMPATIBILIDAD CON LA ARQUITECTURA SIGTA
+
+La base de React/TypeScript/Vite, Supabase CLI, variables públicas, RLS por definir y la separación entre desarrollo local y self-hosting futuro son compatibles con la arquitectura. El JSONC es compatible con la CLI usada; el formato no es una discrepancia técnica.
+
+La estructura aún no materializa el API server-side, las migraciones, las pruebas SQL/RLS, el almacenamiento clínico privado ni los controles de producción. Eso era esperable en el scaffold, pero son requisitos para construir flujos funcionales seguros. Además, la arquitectura local continúa pendiente de aprobación y su representación de carpetas contiene una referencia desactualizada.
+
+7. VERIFICACIONES REALIZADAS Y RECOMENDACIÓN
+
+EJECUTADO
+
+- `pnpm exec supabase config validate`: la configuración local resultó válida y completa, sin errores ni advertencias.
+- Inspección read-only del árbol, lockfile, manifests, configuración y estado Git local.
+- Lectura de archivos de la rama remota `main` mediante GitHub: `README.md` está en su versión mínima y los archivos `package.json`, `apps/web/package.json` y `supabase/config.jsonc` no se encontraron en esa rama.
+
+NO EJECUTADO
+
+- Build, typecheck y tests: no se ejecutaron para mantener el checkout sin modificaciones, ya que pueden generar artefactos.
+- Docker/Supabase local: Docker no está disponible; no se inició ningún servicio.
+- Migraciones, creación de tablas, despliegues o cambios de infraestructura: no realizados.
+- `pnpm audit --prod`: intentado, pero no entregó resultados porque el registro falló al resolver por DNS (`ENOTFOUND`).
+- Resolución de variables `env()` en `supabase/config.jsonc`: no se hizo; la validación solo comprobó el archivo sin resolver variables del entorno.
+
+RECOMENDACIÓN FINAL: NO APTO TODAVÍA PARA INICIAR LA FASE 2 FUNCIONAL
+
+El scaffold sí sirve para continuar prototipos de interfaz. Antes de comenzar un módulo funcional con datos, resolvería como mínimo la aprobación documental, la disponibilidad versionada del scaffold, la selección del módulo/API correspondiente y la base de pruebas de RLS. El alcance exacto de las aprobaciones necesarias depende del módulo que se elija.
+

@@ -1,0 +1,45 @@
+AUDITORÍA TÉCNICA DE SIGTA FASE 1
+ARCHIVO 2 DE 3 — RIESGOS Y CAMBIOS RECOMENDADOS
+
+Repositorio: rafaellopezotero-2025/sigta
+Alcance: auditoría de solo lectura; no se modificó código ni arquitectura.
+
+4. RIESGOS ANTES DE CONTINUAR
+
+- Versionado: los archivos principales de Fase 1 no están en Git ni en la rama remota; iniciar Fase 2 desde otro checkout perdería el scaffold.
+- Seguridad de datos: no hay migraciones, tablas, buckets privados, políticas RLS ni pruebas negativas. La configuración local expone los esquemas `public` y `graphql_public`, aunque desactiva la exposición automática de tablas nuevas; cada objeto que se exponga requerirá grants y políticas explícitas.
+  Evidencia: `supabase/config.jsonc`, línea 15.
+- API de dominio: no existe el componente server-side ni se decidió su runtime/contrato. No se puede implementar de punta a punta un flujo que dependa de él.
+- Configuración PostgreSQL: el archivo local fija `major_version: 17`, pero la arquitectura deja pendiente fijar versiones compatibles del stack. Debe confirmarse su correspondencia con la futura versión self-hosted antes de compartir esquema o migraciones.
+  Evidencia: `supabase/config.jsonc`, línea 49.
+- Entorno local: Docker no está disponible en este host; no se pudo probar el arranque de Supabase ni un flujo con PostgreSQL.
+- Dependencias: `pnpm audit --prod` no pudo consultar el registro por un error DNS (`ENOTFOUND`). El estado de advisories de dependencias queda sin verificar.
+
+La documentación de Compose describe correctamente que no hay un Compose recortado en Fase 1 y que producción debe partir de la distribución oficial. No hay archivos Compose, proxy ni servicio `api-sigta`; por lo tanto, la instalación self-hosted no es reproducible desde este checkout. Esto es consistente con el alcance declarado, pero no equivale a una instalación preparada o validada.
+Evidencia: `infra/compose/README.md`, líneas 1–25.
+Fuente oficial: https://supabase.com/docs/guides/self-hosting/docker
+
+5. CAMBIOS RECOMENDADOS
+
+CRÍTICOS
+
+1. Corregir la afirmación de «arquitectura aprobada» y mantener visible el estado pendiente.
+2. Integrar el scaffold al control de versiones por el proceso autorizado antes de que la Fase 2 dependa de archivos locales.
+3. Elegir el primer módulo y verificar las aprobaciones institucionales que lo afectan. No asumir que las decisiones pendientes de la arquitectura están aprobadas.
+
+IMPORTANTES
+
+1. Revisar la exclusión de publicación de `lucide-react` y actualizar la versión fijada de pnpm a una versión con las correcciones vigentes.
+2. Ampliar el escáner para claves Supabase actuales y legacy, cubrir `.env.example` sin falsos positivos y no tratarlo como sustituto de secret scanning en Git/CI.
+3. Antes de la primera migración funcional, incorporar pruebas SQL/RLS, validar grants explícitos y comprobar acceso por rol mediante API y Storage.
+4. Definir runtime y contrato mínimo del API SIGTA antes de implementar las operaciones que la arquitectura reserva a esa API.
+5. Hacer que la validación de entorno rechace configuraciones parciales y agregar pruebas para ambos casos.
+6. Alinear `seed.sql` con la carpeta `supabase/seed/` antes de crear datos semilla.
+7. Confirmar la versión PostgreSQL local frente a la distribución self-hosted que se vaya a elegir.
+
+MEJORAS OPCIONALES
+
+1. Alinear el árbol ilustrativo de la arquitectura con la ubicación real del documento.
+2. Planificar la actualización de TypeScript desde 5.9.3 y validarla con el build.
+3. Incorporar CI sin secretos productivos para typecheck, pruebas, build, validación Supabase y escaneo de dependencias/secretos.
+
