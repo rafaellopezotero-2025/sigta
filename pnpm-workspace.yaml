@@ -1,0 +1,8 @@
+packages:
+  - apps/web
+
+nodeLinker: hoisted
+storeDir: .pnpm-store
+cacheDir: .pnpm-cache
+minimumReleaseAgeExclude:
+  - lucide-react@1.87.0
