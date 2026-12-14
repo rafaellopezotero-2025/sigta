@@ -12,7 +12,10 @@ flowchart LR
   FE --> API[api-sigta]
   FE --> AUTH[Supabase Auth]
   API --> ST[Supabase Storage privado]
-  API --> DB[(PostgreSQL)]
+  API -->|JWT de usuario + RPC| GW[Gateway Supabase]
+  GW --> REST[PostgREST / funciones de dominio]
+  REST --> DB[(PostgreSQL)]
+  API -. error post-rollback, login de auditoría restringido .-> DB
   AUTH --> DB
   ST --> DB
   ST --> OBJ[(Volumen de objetos)]
@@ -20,7 +23,7 @@ flowchart LR
   API --> AUD[Auditoría y logs protegidos]
 ```
 
-El frontend no contiene secretos. La API de dominio concentra operaciones sensibles, autorización de negocio, transacciones y correlación. Supabase provee Auth y Storage autohospedados. PostgreSQL y los volúmenes permanecen en red privada. Studio es una herramienta administrativa y no se expone públicamente; sus usuarios y acceso se restringen por red y autenticación.
+El frontend no contiene secretos. La API de dominio valida JWT y autorización de negocio; para operación normal reenvía el JWT de usuario a RPC/PostgREST y no utiliza `service_role`. PostgreSQL aplica integridad, transacción y RLS bajo contexto autenticado. Una ruta SQL separada y restringida solo se evalúa para registrar errores después del rollback; no es un canal general de bypass. Supabase provee Auth y Storage autohospedados. PostgreSQL y los volúmenes permanecen en red privada. Studio es una herramienta administrativa y no se expone públicamente; sus usuarios y acceso se restringen por red y autenticación.
 
 ## 2. Compose por ambiente
 
@@ -34,7 +37,9 @@ El frontend no contiene secretos. La API de dominio concentra operaciones sensib
 
 ### Punto de decisión sobre gateway
 
-`ARQUITECTURA_SIGTA.md` especifica Kong, mientras la documentación oficial vigente del stack Docker self-hosted describe Envoy como gateway predeterminado y Kong como configuración alternativa. Confirmar ADR antes de fijar topología, puertos, plugins, límites y procedimiento de actualización. Este documento no cambia la decisión rectora ni atribuye capacidades de auditoría a ninguno.
+`ARQUITECTURA_SIGTA.md` especifica Kong para API Supabase; documentación de Supabase self-hosted ha mostrado Compose con Envoy predeterminado y Kong disponible como alternativa. Son implementaciones/generaciones de gateway distintas: cambian imagen/configuración, formato de rutas, filtros/plugins disponibles, puertos, soporte de operación y proceso de actualización. No asumir que un plugin Kong tiene equivalente idéntico en Envoy ni que Envoy incorpora automáticamente políticas del gateway anterior. El proxy inverso TLS perimetral de SIGTA tampoco se debe confundir con el gateway interno que enruta Auth/REST/Storage.
+
+La decisión se contrasta con el tag o commit concreto del repositorio oficial de Compose que se vaya a desplegar, su matriz de compatibilidad Supabase/PostgreSQL, configuración y documentación de ese release. Registrar un ADR que compare soporte/mantenimiento, rutas y headers requeridos, TLS/perímetro, rate limits, exposición de Studio, configuración/rotación, observabilidad, actualización/rollback y pruebas. Hasta entonces la arquitectura rectora sigue nombrando Kong y esta propuesta solo documenta la discrepancia; no afirma que Kong ni Envoy esté instalado o elegido. Ninguno se considera sistema de auditoría de dominio.
 
 ## 3. Ambientes y configuración
 
@@ -57,7 +62,10 @@ Variables por ambiente deben documentarse con nombre, consumidor y si son públi
 ## 5. Backups, actualización y observabilidad
 
 - Backups cifrados de PostgreSQL y Storage coordinados para consistencia, con RPO/RTO institucionales pendientes.
+- Definir punto de recuperación común: coordinar base consistente (backup base + WAL/PITR si se selecciona), snapshot/versión de objetos Storage y manifiesto con instante, versión y hashes. La tabla de metadatos y el objeto deben restaurarse al mismo corte; si la plataforma no ofrece snapshot atómico, pausar brevemente escrituras de documentos o usar protocolo de generación/confirmación que permita reconciliar objetos.
+- Cifrar en tránsito y reposo; guardar claves de backup separadas de los datos, con acceso mínimo y procedimiento de recuperación de clave probado. Copias fuera de host y de dominio de fallo; snapshots del mismo volumen no bastan.
 - Ensayar restauración en ambiente aislado; monitorear éxito, duración y antigüedad del último respaldo.
+- Probar integridad referencial, versión/objeto y SHA-256, Auth, permisos RLS/Storage y descarga privada antes de habilitar servicio. Repetir ensayos periódicos, registrar resultado y medir RPO/RTO efectivo frente al aprobado.
 - Fijar tags/digests de imágenes y registrar versiones de Supabase, PostgreSQL y API. Actualizar en staging, revisar cambios y rollback antes de producción.
 - Logs estructurados con `request_id`, actor técnico/resultado mínimo, sin PHI ni secretos; proteger acceso y retención.
 - Alertas de disponibilidad, espacio de volúmenes, errores, expiración TLS y fallos de backup. La retención y operación de métricas requieren aprobación.
@@ -72,11 +80,10 @@ No se ejecuta en esta fase. Cuando se autorice: preparar host soportado y endure
 
 ## 7. Decisiones pendientes
 
-Gateway (Kong/Envoy), dominio y terminación TLS, operación/rotación de secretos, estrategia de backup y retención, objetivos RPO/RTO, almacenamiento y cifrado, monitorización, método de actualización, y límites de acceso administrativo. El `db.major_version` local 17 y límite local de Storage no constituyen decisiones de producción.
+Gateway (Kong/Envoy por versión concreta; requiere ADR), dominio y terminación TLS, operación/rotación de secretos, consistencia y destino de backup, cifrado/gestión de claves, retención, objetivos RPO/RTO, almacenamiento, monitorización, frecuencia/evidencia de restauración, método de actualización y límites de acceso administrativo. El `db.major_version` local 17 y límite local de Storage no constituyen decisiones de producción.
 
 ## 8. Referencias oficiales
 
 - [Supabase self-hosting con Docker](https://supabase.com/docs/guides/self-hosting/docker)
 - [Supabase self-hosting overview](https://supabase.com/docs/guides/self-hosting)
 - [Supabase local development](https://supabase.com/docs/guides/local-development)
-

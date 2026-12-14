@@ -31,6 +31,14 @@ Framework/runtime aún sin decisión. Comparación para la primera entrega:
 
 No se selecciona Express/Fastify/Nest ni framework concreto sin decisión de equipo y evaluación de mantenimiento. Evitar que la API se conecte con credenciales superusuario para toda operación; privilegiar usuario de servicio de mínimo alcance y funciones SQL transaccionales acotadas.
 
+### Conexión API–PostgreSQL: recomendación
+
+El patrón preferido para solicitudes de usuario es que `api-sigta` verifique JWT Auth y reenvíe el JWT original a RPC acotadas de PostgREST. PostgREST establece el rol Supabase `authenticated` y el contexto para `auth.uid()`; RLS/grants reducen filas y operaciones. La RPC vuelve a comprobar autorización sensible y estado mutable dentro de la transacción. La API no entrega JWT falso ni toma actor/rol/sede de campos del cuerpo.
+
+Si una operación requiere conexión SQL directa, evaluar un login dedicado `sigta_api_login` sin superusuario ni `BYPASSRLS`, sin ownership y con grants mínimos. Solo tras validar JWT, la API abre transacción, aplica contexto de rol/claims local a esa transacción (nunca a la sesión persistente del pool), invoca rutina autorizada y limpia/rollback de forma garantizada. La DB no se expone al cliente ni Internet; por la confianza depositada en el backend, se requiere prueba de que no puede suplantar actor ni invocar operación fuera de su contrato. Verificar comportamiento de roles/GUCs y helpers de Supabase con la versión exacta antes de implementarlo.
+
+`anon` y `authenticated` son nombres de rol/contexto del flujo API Supabase (claims JWT mapeados a roles PostgreSQL), no roles institucionales. `service_role` es credencial supabase privilegiada que puede omitir RLS; no es sinónimo de login SQL de mínimo privilegio y no se recomienda para cada request. Posibles roles propios (`sigta_api_login`, ejecutor `NOLOGIN`, writer de auditoría `NOLOGIN`) requieren revisión del modelo de grants. Operaciones elevadas solo por una RPC estrecha o proceso aislado: owner no superuser, `search_path` fijo, argumentos allowlist, autorización dentro de la rutina, acceso mínimo, auditoría y ADR; nunca habilitar DML general como atajo.
+
 ## 4. Auth, JWT y cliente Supabase
 
 - Supabase Auth autohospedado como proveedor de identidad.
@@ -63,3 +71,4 @@ Vitest/TypeScript existentes para frontend y lógica; añadir pruebas de integra
 
 Framework API, patrón de despliegue API (Compose u otro proceso administrado), gateway Kong/Envoy, versión PostgreSQL y tags de stack, estrategia de secretos, topología de Storage, política de JWT/sesiones, límites de upload y observabilidad. Ninguna se fija con base en valor local de ejemplo.
 
+Los códigos del registro de decisiones de Fase 2 usan prefijo `F2-D-`; no deben confundirse con `D-01`…`D-21` de la arquitectura rectora. F2-D-15 (ámbito de paciente) se coordina con ARQ-D-15/17; F2-D-16 (vínculo documental) con ARQ-D-11/19/20.
