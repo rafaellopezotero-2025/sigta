@@ -1,0 +1,44 @@
+# SIGTA — Plan de implementación de base de datos
+
+**Estado:** plan de entregas futuras. No es DDL, migración ni autorización de inicio.
+**Principios:** migraciones pequeñas y ordenadas; entornos descartables; datos sintéticos; cada tabla se expone solo junto con grants/RLS/API y pruebas; cambios clínicos no se borran destructivamente.
+
+## 1. Precondiciones
+
+Antes de la primera migración, cerrar y registrar al menos: ámbito institucional/sedes (ARQ-D-15); catálogo de roles, cuentas, altas/bajas y MFA/SSO (ARQ-D-16; F2-D-02/03); propósito y perfiles de acceso; clasificación y retención de auditoría; stack/tag Compose y major PostgreSQL compatibles (T-01/T-03); secretos y red de ambiente (T-04/T-05); patrón API/Auth/DB (T-02/T-11); estrategia de pruebas y revisores. Para datos de pacientes cerrar además F2-D-15/F2-D-04 y ARQ-D-17. Una aprobación parcial solo habilita agregados que no dependan de decisiones pendientes.
+
+## 2. Entregas funcionales futuras
+
+| Entrega / agregado | Objetivo y entidades rectoras | Migraciones futuras (sin DDL aquí) | Pruebas y criterio de aceptación | Dependencias / bloqueo |
+|---|---|---|---|---|
+| **0. Base técnica de migraciones y auditoría mínima** | Convenciones, extensión/esquemas aprobados, versionado y registro de auditoría administrativa/técnica requerido por mutaciones. | Bootstrap mínimo; tablas/funciones solo si sus atributos, retención y actores están aprobados. | Instalar en DB limpia, orden/rollback documentado, grants; auditoría de cambio administrativo con `request_id`, datos minimizados, no escritura de éxito tras rollback. | T-03, T-04, T-06, T-09/T-10; aprobación retención y responsables. Sin stack fijado, no crear. |
+| **1. Organización, establecimientos, sedes y geografía** | `organizaciones`, establecimientos si el ámbito aprobado los separa, `sedes`, `provincias`, `departamentos`, `localidades`. Evitar duplicar organización/establecimiento por sinónimos no definidos. | Catálogos/jerarquía, FK, unicidades por código/ámbito y carga sintética o fuente aprobada versionada. | FK y unicidad; jerarquía válida; cambios de catálogo no rompen historial; solo scopes autorizados. | ARQ-D-15, D-13; F2-D-01/07; fuente/licencia de geografías. |
+| **2. Auth y perfiles** | Asociación a `auth.users` sin modificarlo directamente; `perfiles_usuario`, ciclo de estado, mínimos perfiles laborales. | FK de identidad, perfil mínimo y estados. Sin contraseñas/secretos ni PHI en metadata JWT. | Alta/invitación/bloqueo/revocación; usuario deshabilitado; claims no dan privilegios; datos Auth no quedan huérfanos. | ARQ-D-16; F2-D-03; T-04; responsable de cuentas, MFA/SSO, canal de recuperación. |
+| **3. Roles y asignaciones por sede** | `roles`, `usuario_rol_sede` y vigencias; no crear catálogo de permisos dinámicos salvo necesidad aprobada. | Catálogo inicial versionado, asignaciones con scope/vigencia, auditoría de asignación/revocación, grants/RLS para administración. | Autoasignación/escalamiento denegados; expiración/revocación inmediata en nueva consulta; usuario sin asignación no ve negocio; admin técnico no accede clínicamente. | ARQ-D-16; F2-D-02/03; matriz propuesta aprobada y separación de funciones. |
+| **4. Profesionales y especialidades** | `profesionales`, `especialidades`, `profesional_especialidad`; relación con perfil usuario opcional y trazable. | Entidades, matrícula protegida/verificada, relación y vigencias. | Unicidades por fuente/ámbito aprobadas; especialidad inactiva no habilita agenda; profesional no entra a otra sede sin relación autorizada. | ARQ-D-05/D-06/D-16; F2-D-05/06/17; matrícula, fuentes y vínculo profesional-sede resueltos. |
+| **5. Pacientes, contactos y cobertura** | `pacientes`, `paciente_contactos`, `coberturas`, `paciente_coberturas`; minimizar atributos. | Modelo de identidad/ownership; campos y cifrado/índices aprobados; vínculos con cobertura y contactos limitados. | Documento opcional; no-DNI permitido; coincidencia no fusiona; búsqueda limita ámbito; fusión conserva procedencia; representante/contacto no equivale a tutor verificado. | Bloqueo crítico: F2-D-15, F2-D-04, ARQ-D-17/D-15; F2-D-09/19; F2-D-10. No empezar hasta aprobaciones institucionales/jurídicas. |
+| **6. Consultorios y reglas de agenda** | `consultorios`, `agendas`, `agenda_bloques`, `agenda_excepciones`, `bloqueos_recursos`, `tipos_consulta`. | Restricciones de intervalo, zona IANA, vigencias, resource scope, profesional/consultorio y autoría. | Solapamiento de profesional/consultorio; bloqueos simultáneos; DST y cruce de medianoche; excepción no sobrescribe turno existente. | ARQ-D-01/D-03/D-07/D-13; F2-D-13/14; T-07; política de consultorio y agenda aprobada. |
+| **7. Sesiones y disponibilidad** | `agenda_sesiones` como franja concreta y autoridad de recursos/cupo; semáforo derivado. | Materialización agenda→sesión, capacidad, estado, constraints/locks y exposición solo de disponibilidad necesaria. | Exclusión profesional/consultorio; sesión vs bloqueo con protocolo común; recuento vigente bajo lock; semáforo accesible sin prometer reserva. | Entrega 6; T-01/T-03/T-07; capacidad, tipo consulta, consultorio y DST aprobados. |
+| **8. Turnos** | `turnos`, `turno_estado_historial`, `claves_idempotencia`, sobreturnos/permisos si el MVP los aprueba. | RPC transaccionales, snapshots históricos, índices, locks, idempotencia, expiración y auditoría. | Último cupo concurrente; expiración vs reserva; reintento idéntico/diferente; transición inválida; reprogramación origen/destino todo-o-nada; sin sobre-reserva. | Entrega 7; TTL/estado/ventanas/sobreturnos/notificación aprobados (ARQ-D-01…D-09; F2-D-09/13/14; T-06/T-07). |
+| **9. Recepción y atención** | `recepciones`, `atenciones` cuando flujo de llegada y atención sin turno estén definidos. | Relación turno-atención, datos mínimos de cola, estados y auditoría. | Recepción no lee clínica; llegada/llamado idempotente; atención sin turno solo por proceso autorizado; cierre coherente. | Entrega 8; reglas operativas y médicas; roles probados. |
+| **10. Historia clínica y evoluciones** | `evoluciones` y solo las entidades clínicas rectoras justificadas (antecedentes, alergias, diagnósticos, indicaciones, etc. según alcance). | Agregado clínico mínimo; autor, tiempos, estado/cierre, adendas, grants/RLS/funciones. | Relación asistencial; profesiones fuera de vínculo denegadas; borrador/cierre/adenda; auditoría lectura y mutación; integridad de autoría. | ARQ-D-11/D-19/D-21; F2-D-10/11/18/19; firma, terminologías, conservación, consentimiento y seguridad aprobados. Bloquea DDL clínico. |
+| **11. Documentación clínica** | `documentos_clinicos` y asociación definida por F2-D-16; objetos en Storage privado. | Metadatos/versiones solo tras decidir cardinalidad, lifecycle, buckets y permisos. No guardar bytes en PostgreSQL. | Carga no confiable, MIME/bytes/tamaño, autorización cruzada, URL expirada, objetos huérfanos, hash, restauración DB+Storage, auditoría sin URLs/tokens. | ARQ-D-11/D-20; F2-D-10/11/16/20; T-08/T-09; retención, límites, formatos, malware y relación documental aprobados. |
+
+La auditoría transversal comienza en la Entrega 0 y se amplía con cada agregado; no se posterga a una única migración final. Solo se agrega una entidad nueva si una necesidad del flujo y una decisión aprobada la justifican.
+
+## 3. Estructura de migraciones y ambientes
+
+Cuando se autorice, ubicar cambios versionados en `supabase/migrations/` con una migración por agregado y secuencia explícita. RLS/grants, funciones/RPC y sus pruebas pertenecen a la misma entrega funcional que expone la tabla; nunca dejar una tabla expuesta entre etapas. Seeds usan catálogos de demostración inequívocamente ficticios, sin datos de personas reales ni valores que puedan confundirse con identificadores válidos.
+
+Cada migración se valida contra base descartable limpia, versión anterior soportada y dump sintético; cambios aplicados no se reescriben sin procedimiento de reparación. DDL inicial revisado por dos personas. Plan de rollback describe cuándo una migración es reversible y cuándo requiere forward fix/restauración; no prometer rollback de datos clínicos destructivo.
+
+## 4. Puertas de liberación por entrega
+
+1. Aprobación institucional y ADR aplicables registrados.
+2. Modelo lógico/físico revisado sin discrepancias con arquitectura rectora.
+3. Amenazas, clasificación de datos, grants/RLS, función privilegiada y secretos revisados.
+4. Migración y pruebas sintéticas repetibles local/CI; casos negativos directos contra API/Storage.
+5. Evidencia de backup/restore cuando se introduzcan persistencia o documentos.
+6. Aceptación funcional, médica/privacidad y operativa para datos de cada clase.
+
+Este plan no autoriza iniciar la Entrega 0. Requiere una aprobación de alcance y autorización expresa para implementación/migraciones.
