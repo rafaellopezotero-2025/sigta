@@ -7,7 +7,7 @@
 
 ## 1. Resumen ejecutivo
 
-Se elaboró un modelo lógico candidato para PostgreSQL y Supabase self-hosted, con columnas/tipos propuestos, FKs, integridad, índices candidatos y una matriz conceptual RLS. Se completó con protocolos conceptuales de concurrencia, idempotencia, capacidad, historial clínico, Storage y auditoría. Los documentos mantienen explícitos los puntos no aprobados y las alternativas para evitar que una propuesta técnica se interprete como decisión institucional.
+Se elaboró un modelo lógico candidato para PostgreSQL y Supabase self-hosted, con columnas/tipos propuestos, FKs, integridad, índices candidatos y una matriz conceptual RLS. Esta corrección final unifica la condición de origen de sesiones, especifica los snapshots candidatos del consultorio y registra el HEAD local realmente revisado. La revisión cruzada de las observaciones A–C se declara resuelta solo después de verificar su coherencia en los cinco documentos; no implica aprobación institucional ni autorización de implementación.
 
 La propuesta no está lista para convertirse íntegramente en migraciones. En particular, F2-D-15 bloquea la definición de ownership/visibilidad/unicidad de pacientes y las políticas RLS asociadas; F2-D-01/02 junto con ARQ-D-15/16 impiden determinar una jerarquía definitiva de ámbitos y asignaciones. También requieren cierre los roles/ciclo de cuentas, requisitos clínicos, documentos/conservación, reglas operativas de agenda/turnos y decisiones de implementación identificadas en Fase 2 y Arquitectura. Puede continuarse con revisión y refinamiento sin datos reales.
 
@@ -75,8 +75,8 @@ Se conservan las propuestas rectoras de una sesión simultánea por consultorio,
 | Rectificación podía representarse de dos formas sin diferenciar alcance | Se comparan adenda en tabla diferenciada y nueva evolución autorreferenciada (`rectifica_id` apunta al original). Ambas preservan original, autoría, fecha y motivo. La opción y validez médica/legal siguen pendientes. |
 | Recepción mezclaba registro principal y eventos repetidos | Se establece `recepciones.turno_id UNIQUE` (0..1 por turno); transiciones siguen en `turno_estado_historial`. `eventos_recepcion` 1:N se documenta como entidad condicional para secuencias independientes, con campos, acceso, auditoría y prohibición de duplicar transiciones. Materializarla requiere aprobación operativa. |
 | FKs separadas podían sugerir integridad completa entre agenda y sesión | Se enumeran invariantes de pertenencia/origen, coincidencia de profesional/sede/especialidad, consultorio dentro de sede, tipo válido, vigencias y horarios. Se aclara que las FKs individuales no verifican coherencia cruzada; exige FK compuesta cuando viable o validación transaccional. |
-| Snapshots de turno estaban descritos genéricamente | Se separan FKs operativas y valores históricos: profesional, especialidad, sede, consultorio, tipo y rango programado; modalidad/duración y etiquetas quedan condicionadas por necesidad. Se define el efecto de cambios/desactivación y la inmutabilidad, sin usar snapshots para autorizar. |
-| Tipos de sesión y origen de sesión podían contradecir catálogo/agenda | Se alinea `tipos_consulta` con referencias de sesión/turno del rector; agenda solo lo referiría si se aprueba. La procedencia bloque/excepción se valida contra la misma agenda; coexistencia solo si la excepción refina el bloque explícitamente. |
+| Snapshot de consultorio no tenía nombres concretos | Se fijan `consultorio_codigo_snapshot` y `consultorio_nombre_snapshot`, ambos `text` y opcionales sujetos a necesidad histórica validada; se distinguen de `consultorio_id` FK y se evita duplicación sin utilidad. No están aprobados para implementar. |
+| Origen bloque/excepción podía coexistir sin regla aprobada | Modelo, diccionario e integridad exigen regla institucional/de dominio explícita que defina semántica de modificación, misma agenda, coherencia temporal y restricciones adicionales. Hasta entonces la combinación queda pendiente y no implementable; no inferir autorización. |
 
 La revisión cruzada mantiene nombres y relaciones consistentes. `establecimientos`, esquemas alternativos de asignación, `adendas` (si no se elige autorreferencia), `eventos_recepcion`, portal/outbox y otras alternativas permanecen condicionados/no aprobados; los nombres conceptuales no equivalen a tablas autorizadas.
 
@@ -115,4 +115,15 @@ El texto visible de la solicitud termina en “sin conceder acceso clínico indi
 
 El estado Git inicial de esta revisión era: rama `feature/sigta-fase3-preparacion`, HEAD `70e056cfa3eebe51027d0a83778e31b75850f9a7`; seis modificaciones preexistentes en `docs/fase-3/` y directorio preexistente sin seguimiento `docs/fase-3-1/`. Se preservaron. Esta revisión se limita a los cinco documentos de `docs/fase-3-2/`; no se modificaron fuentes rectoras ni otras fases.
 
-No se ejecutaron SQL, migraciones, instalaciones, servicios, pruebas de base, Docker ni despliegues. El documento describe pruebas futuras, no resultados. La revisión editorial no cierra decisiones institucionales ni autoriza Fase 3.3.
+No se ejecutaron SQL, migraciones, instalaciones, servicios, pruebas de base, Docker ni despliegues. El documento describe pruebas futuras, no resultados.
+### 10.1 Corrección documental final y dictamen de consistencia
+
+HEAD local consultado antes de editar: `70e056cfa3eebe51027d0a83778e31b75850f9a7`. No coincide con el HEAD de revisión informado `a293d5bd9490f968574f9f79f1468e8a092973b0`. La diferencia se explica porque la publicación anterior actualizó la referencia de GitHub mediante el conector, pero no movió el HEAD de este checkout local. No se consultaron ni actualizaron referencias remotas durante esta tarea.
+
+| Observación final | Resultado verificado en los documentos | Dictamen |
+|---|---|---|
+| Origen bloque/excepción de sesión | Modelo, diccionario e integridad exigen aprobación institucional y especificación de semántica, misma agenda, coherencia temporal y restricciones adicionales antes de permitir ambos IDs. | Resuelta documentalmente; no implementable hasta aprobación. |
+| Snapshots del consultorio | Modelo, diccionario e integridad usan `consultorio_codigo_snapshot` y `consultorio_nombre_snapshot`; el diccionario define ambos como `text` opcionales y los diferencia de `consultorio_id`. | Resuelta documentalmente; propuesta pendiente de validación. |
+| HEAD y alcance del dictamen | Se registra el HEAD local medido y se explica su diferencia frente al SHA de revisión informado, sin operaciones remotas. | Resuelta documentalmente. |
+
+La revisión cruzada de las observaciones A–C se considera satisfactoria dentro de su alcance tras comprobar coherencia en los cinco documentos. No se identifican contradicciones restantes sobre esos puntos y ninguna propuesta se presenta como aprobada. Persisten las decisiones institucionales, clínicas y técnicas enumeradas en §§ 5 y 7. Este dictamen no aprueba integralmente la arquitectura, no cierra la Fase 3.2 en sentido institucional y no autoriza SQL, migraciones ni Fase 3.3.
