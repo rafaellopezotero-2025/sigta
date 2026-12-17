@@ -46,11 +46,32 @@ Política propuesta MVP: como máximo una sesión activa en un consultorio en cu
 
 Solapamientos de sesiones del mismo profesional o consultorio pueden protegerse con restricción temporal PostgreSQL de intervalos semiabiertos `[inicio, fin)`, predicada por estados activos y versión/extensión verificadas. El bloqueo de profesional/consultorio que vive en otra tabla no queda cubierto por esa exclusión: creación de sesión y bloqueo deben adquirir el mismo lock por recurso, validar conflictos entre tablas y escribir en una transacción. Una transacción que usa varios recursos los bloquea en orden estable; toda escritura directa que omita el protocolo debe revocarse.
 
+### 4.1 Coherencia entre agenda, origen y contexto de sesión
+
+Las FK individuales de una sesión a `agendas`, `profesionales`, `sedes`, `especialidades`, `consultorios` y `tipos_consulta` solo aseguran existencia de cada fila; no aseguran que describan una misma prestación. La operación autorizada de materialización debe comprobar bajo estado vigente:
+
+1. `agenda_sesiones.agenda_id` identifica la agenda activa/vigente y su profesional, sede y especialidad coinciden con el contexto copiado a la sesión.
+2. Si `agenda_bloque_id` tiene valor, ese bloque pertenece a la misma agenda, está vigente en la fecha civil de la sesión y la hora/fecha materializadas corresponden a su recurrencia y zona IANA.
+3. Si `generada_por_excepcion_id` tiene valor, la excepción pertenece a la misma agenda, está aprobada/activa en el intervalo y su tipo autoriza generar, abrir o modificar ese rango.
+4. La regla de origen de la sesión debe ser inequívoca: bloque o excepción según el flujo; si se permiten sesiones manuales, la fuente y autorización deben modelarse expresamente. No inferir sesiones manuales de ambos FKs nulos ni aceptar ambos origenes simultáneos sin regla aprobada.
+5. `consultorio_id`, cuando no sea NULL, debe pertenecer a `sede_id`; profesional debe estar habilitado para contexto/sede según las relaciones vigentes aprobadas; tipo y especialidad deben ser válidos y compatibles con la agenda. Consultorio nulo solo con modalidad sin espacio aprobada.
+6. `inicio < fin`, duración/capacidad/estado son válidos, tiempo civil se resolvió con zona IANA y DST según política, y no se solapa con sesiones incompatibles ni bloqueos vigentes.
+
+Se puede reforzar alguna igualdad con FK compuestas/unique de soporte si versión e índices lo permiten; las comprobaciones de vigencia, jerarquía y conflicto entre tablas se ejecutan por función/API en la misma transacción/locks. No declarar que la FK simple garantiza esas invariantes.
+
+**Actualidad y snapshots:** `agendas`, catálogos, bloques, excepciones, vínculos profesionales y estado de recursos gobiernan nuevas sesiones. Al materializar se valida coherencia entre agenda, profesional, especialidad, sede, consultorio, tipo, bloque y excepción; FK individuales solo prueban existencia. `agenda_sesiones` conserva rango/contexto generado y no se reescribe silenciosamente tras publicación/reserva. En `turnos`, referencias operativas a sesión, paciente, profesional, sede, especialidad, consultorio (si aplica) y tipo se distinguen de valores históricos: `inicio_programado`/`fin_programado` son snapshots temporales; modalidad, duración y etiquetas legibles se conservan solo cuando el rector/necesidad los justifica. Renombrar/desactivar maestros no altera referencias ni snapshots; no se elimina físicamente un maestro referenciado. Todo snapshot es inmutable tras reservar y atender; cambios requieren transición y, si aplica, cancelación/reprogramación con nuevo turno. Los snapshots no autorizan acceso.
+
 ## 5. Estados, transiciones y auditoría de turnos
 
 Estados y ocupación siguen el rector (§ 22.7): pendiente ocupa hasta vencimiento; confirmado/en recepción/en espera/en atención ocupan según ciclo; atendido es histórico; cancelado, reprogramado y expirado son terminales y no ocupan una sesión futura; ausente de sesión pasada no reabre cupo. Estado inicial, ventana de cancelación, corte de ausencia y política de confirmación permanecen pendientes D-01/02/05/06.
 
 Cada transición se valida contra estado anterior, actor autorizado, versión esperada, ventana y contexto; no aceptar update directo de `estado` desde cliente. Incrementar versión evita escrituras perdidas. En una sola transacción se actualiza estado, agrega historial append-only y evento auditoría; se actualiza recepción/atención y cupos relacionados cuando corresponda. Error de versión/transición no muta parcialmente. Historial contiene actor autenticado o sistema, instante DB, anterior/nuevo, motivo mínimo y `request_id`.
+
+### 5.1 Recepción y registro de eventos
+
+`recepciones` es el agregado/registro operativo 0..1 por turno, con los datos actuales mínimos (p. ej., llegada, llamado y actor). Una llegada/llamado único puede conservar su timestamp en ese registro. Las transiciones del turno (`confirmado` → `en_recepcion` → `en_espera`, etc.) pertenecen a `turno_estado_historial`, no se duplican como estado independiente en recepción. Auditoría registra actor/acción/resultado según política, pero no sustituye el historial de estado ni almacena una copia clínica.
+
+`recepciones.turno_id` debe ser único: un turno tiene cero o una ficha principal vigente. Llegada/llamado simples pueden registrarse en esa ficha. Si se requieren varios llamados u otros eventos repetidos independientes (no estados del turno), se documenta `eventos_recepcion` como entidad 1:N condicional: FK a recepción, tipo, instante, actor, `request_id` y datos complementarios mínimos; append-only y auditable. No se aprueba su materialización hasta justificar workflow, retención y lectores. Cada transición permanece únicamente en `turno_estado_historial`; auditoría transversal no sustituye ninguno de esos registros. La corrección de un evento es trazable y no sobrescribe evidencia.
 
 ## 6. Sobreturnos y capacidad
 
@@ -61,7 +82,11 @@ El semáforo es informativo y posiblemente cacheado; muestra libre/ocupado, actu
 ## 7. Integridad clínica y documentos
 
 - `atenciones` separa encuentro clínico de turno. Turno puede originar a lo sumo una atención; atención sin turno solo en flujo autorizado. La FK turno única no basta: comprobar coherencia paciente, profesional, sede y estado antes de insertar.
-- `evoluciones` pertenecen a atención y autor profesional. Borrador puede evolucionar bajo política; cierre/firma hace que el contenido sea inmutable. Corrección posterior es adenda vinculada con autor, fecha, motivo y referencia; no sobrescribir ni borrar original. Estructura, firma y reglas legales dependen F2-D-18/19 y D-11.
+- `evoluciones` pertenecen a atención y autor profesional. Borrador puede evolucionar según política; cierre/firma hace inmutable su contenido. Toda rectificación crea un registro nuevo que referencia la evolución original y conserva autor, fecha/hora y motivo; nunca sobrescribe ni elimina silenciosamente el original.
+- **Alternativa A — nueva evolución autorreferenciada:** `rectifica_id` de la nueva fila apunta al original. Ventajas: reutiliza ciclo de vida/autoría y mantiene FK explícita; desventajas: distinguir tipo, prevenir ciclos y resolver cardinalidad de múltiples rectificaciones; consultas de adendas pueden requerir buscar hijos.
+- **Alternativa B — entidad `adendas` separada:** fila hija con FK al original, autor, instante y motivo. Ventajas: separación semántica y reglas de acceso, firma o retención diferenciables; desventajas: entidad y joins adicionales y necesidad de validar que no contradiga al original.
+- Ambas preservan el original, su autoría y fecha; requieren FK RESTRICT y auditoría append-only. Debe definirse si la firma/validez aplica a la evolución, a la adenda o ambas. No se selecciona opción: F2-D-18/F2-D-19, ARQ-D-19 y D-11 requieren decisión clínica/legal/institucional.
+
 - Documento referencia paciente requerido, atención opcional según rector. No se agrega FK a evolución mientras F2-D-16 no se cierre. Si se resuelve, verificar que paciente/documento/atención/evolución coincidan. Bucket privado y path opaco; autorización comprueba metadatos y contexto, no path conocido.
 - DB y Storage no comparten una transacción ACID. Flujo candidato usa estados de carga, confirmación y reconciliación; objetos huérfanos/fallos se detectan sin fingir atomicidad. Versiones conservan procedencia/hash y no reemplazan silenciosamente archivos usados clínicamente.
 - No se diseña eliminación física de PHI. Retención, rectificación, legal hold, baja y disposición requieren F2-D-10/ARQ-D-11/20 y revisión jurídica.
@@ -99,4 +124,3 @@ Una respuesta de error no distingue existencia de paciente ajeno. El `request_id
 Con datos sintéticos, probar N reservas simultáneas por último cupo; vencido pendiente compitiendo con reserva; dos llamadas de misma idempotencia; misma clave/diferente hash; cancelación vs confirmación; dos reprogramaciones cruzadas con locks ordenados; dos consumos del último sobreturno; sesión vs bloqueo concurrente; expiración materializada por request y worker; fallo SQL con rollback y auditoría secundaria correlacionada; caída de sink; transición inválida/version obsoleta; evolución cerrada y adenda; intento de borrar clínica; Storage sin autorización, URL expirada y cruce de paciente/sede; restauración conjunta DB/objetos cuando se defina el entorno.
 
 Estas son pruebas propuestas, no resultados. No se ejecutaron migraciones, servicios ni operaciones de base de datos.
-

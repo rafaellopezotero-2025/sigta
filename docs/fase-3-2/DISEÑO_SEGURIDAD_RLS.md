@@ -14,7 +14,13 @@
 
 ## 2. Ámbitos y separación administrativa/clínica
 
-Los ámbitos candidatos son organización, establecimiento (si el modelo lo aprueba) y sede; asignación global solo con autoridad institucional explícita. El ámbito organizativo real depende de F2-D-01/ARQ-D-15. La geografía, sede de agenda/turno y vínculo laboral no prueban propiedad del paciente ni relación asistencial.
+Los ámbitos candidatos son organización, establecimiento (si el modelo lo aprueba) y sede. Deben representarse inequívocamente: asignaciones separadas con FK real o discriminador acompañado de FK tipada válida para ese tipo; cada asignación debe tener exactamente un ámbito completo y coherente. Ámbito nulo, incompleto, desconocido o inconsistente siempre produce denegación. La tabla rectora `usuario_rol_sede` expresa solamente asignación de sede y no puede por sí misma representar los otros tipos. El ámbito organizativo real depende de F2-D-01/ARQ-D-15 y el catálogo/autoridad de roles de F2-D-02/ARQ-D-16.
+
+Sin seleccionar jerarquía institucional, se mantienen dos alternativas lógicas: (1) asignaciones separadas por entidad/tipo con FK reales —la actual `usuario_rol_sede` para sede y otra relación tipada solo si se aprueba organización/establecimiento—; o (2) una tabla de asignaciones con FKs explícitas `organizacion_id`, `establecimiento_id` y `sede_id`, con exactamente un ámbito y jerarquía validada. No usar `ambito_id` polimórfico sin FK ni asumir que organización contiene establecimientos. `establecimientos` solo existe si se aprueba ese nivel.
+
+En `usuario_rol_sede`, `sede_id` debe estar presente. Si aparece NULL por incompletitud, la asignación es inválida y se deniega. NULL jamás significa global, “todas las sedes” ni herencia. Si se autoriza un permiso global en el futuro, requerirá una asignación de tipo global explícita, autoridad/aprobación, motivo, vigencia y auditoría; no se hereda por omisión. Hasta aprobar el mecanismo, no hay asignaciones globales. Ámbito desconocido o jerarquía sin resolver también deniega.
+
+La geografía, sede de agenda/turno y vínculo laboral no prueban propiedad del paciente ni relación asistencial.
 
 F2-D-15 mantiene sin resolver si la identidad/registro del paciente pertenece a institución, establecimiento o sede, o se comparte por relaciones explícitas. Hasta resolverlo:
 
@@ -59,16 +65,18 @@ La matriz es un techo para diseño, no aprobación institucional (F2-D-02/ARQ-D-
 | Tabla/agregado | SELECT | INSERT | UPDATE | DELETE | Regla/pendiente |
 |---|---|---|---|---|---|
 | `perfiles_usuario` | usuario propio; administrador limitado | provisionamiento confiable | usuario propio solo columnas permitidas; cambios administrativos por flujo | denegado; desactivar | Auth/estado actual; no exponer atributos laborales extra |
-| `roles`, `usuario_rol_sede` | usuario ve asignaciones propias acotadas; administradores autorizados | solo administrador/servicio autorizado | revocación/vigencia por flujo auditado | denegado | F2-D-02/03; evitar autoasignación y escalamiento |
+| `roles`, `usuario_rol_sede` | usuario ve asignaciones propias acotadas; administradores autorizados | solo administrador/servicio autorizado para sede explícita | revocación/vigencia por flujo auditado | denegado | F2-D-02/03; `sede_id NULL` invalida y deniega, nunca implica global; organización/establecimiento requieren modelo tipado y decisión F2-D-01/ARQ-D-15 |
+| Asignación organización/establecimiento (alternativa) | Solo responsable autorizado en jerarquía aprobada | Solo flujo específico con FK tipada | Cambio/revocación auditados | denegado | No hay tabla ni ámbito global seleccionado; no agregar `ambito_tipo/ambito_id` polimórfico |
 | organización, sedes, consultorios | ámbitos autorizados y campos mínimos | gestor de catálogo | gestor autorizado | denegado; desactivar | jerarquía F2-D-01 |
-| geografía/especialidades/tipos | lectura de referencia mínima | mantenimiento autorizado | mantenimiento controlado | denegado; inactivar | fuentes F2-D-06/07 pendientes |
+| geografía/especialidades/`tipos_consulta` | lectura de referencia mínima; exponer solo etiquetas operativas aprobadas | mantenimiento autorizado | mantenimiento controlado | denegado; inactivar | Fuentes F2-D-06/07 pendientes; tipo de consulta puede revelar salud y no equivale a diagnóstico |
 | `pacientes` | vista/API con proyección administrativa contextual y sin enumeración | alta autorizada con campos mínimos | campos permitidos por rol, con auditoría | denegado | Ownership/RLS bloqueados por F2-D-15; no crear policy “sede => paciente” |
 | contactos/coberturas/domicilios/identificadores | subset administrativo autorizado y separado | operación autorizada | cambios auditados por campos | denegado | Sensibilidad alta; finalidades/minimización F2-D-04/08/09/15/19 |
 | profesionales/asociaciones | administración y contexto profesional necesario | administrador/flujo de personal | cambio autorizado y trazable | denegado | Fuentes de habilitación y sede F2-D-05/06/17 |
-| `agendas`, bloques, excepciones, sesiones, bloqueos | lectura de disponibilidad/campos operativos por sede autorizada | solo función de dominio | mutaciones por API/RPC; sesión con reservas no se edita in-place | denegado; cancelar con historia | F2-D-13/14; exclusión y locks transaccionales |
+| `agendas`, bloques, excepciones, sesiones, `bloqueos_recursos` | lectura de disponibilidad/campos operativos por sede autorizada | solo función de dominio | mutaciones por API/RPC; sesión con reservas no se edita in-place | denegado; cancelar con historia | F2-D-13/14; exclusión y locks transaccionales; validar recurso/sede/agenda de forma cruzada |
 | `turnos`, `claves_idempotencia` | actor/rol en ámbito y columnas mínimas; datos propios futuros sujetos a decisión | solo reserva/reprogramación autorizada | solo transición por función | denegado | Revalidar capacidad, estado, paciente y versión; no permitir `UPDATE estado` |
 | `turno_estado_historial`, `usos_sobreturno` | rol operativo/auditor acotado sin exceso de PII | solo función de dominio | denegado | denegado | Append-only; motivo/actor/request id |
-| `recepciones` | recepción de sede, profesional solo cola pertinente | rol recepción/transición permitida | estado operacional acotado | denegado | Sin diagnóstico, evolución ni motivo clínico |
+| `recepciones` | recepción de sede, profesional solo cola pertinente | rol recepción/transición permitida | hitos operativos permitidos; estados del turno solo vía historial/transición | denegado | Registro principal único por turno; sin diagnóstico, evolución ni motivo clínico |
+| `eventos_recepcion` (propuesta condicional) | actores autorizados a la recepción/sede, campos mínimos | solo API/RPC de recepción autorizada | append-only; corrección por evento compensatorio auditado | denegado | 1:N solo si se aprueba; no duplica transiciones de `turno_estado_historial`; `request_id`, actor e instante requeridos |
 | `atenciones`, `evoluciones`, adendas y entidades clínicas rectoras | relación asistencial/propósito vigente; auditor solo mandato | profesional/operación clínica aprobada | borrador propio antes de cierre; luego adenda | denegado | Esquema clínico no expuesto a REST sin vista/RPC de propósito; F2-D-18/19 |
 | `documentos_clinicos` y Storage | permisos sobre paciente y evento relacionado; listar/preview/descarga se distinguen | carga autorizada y metadatos coherentes | nueva versión por flujo, no overwrite | denegado en UI; disposición por proceso aprobado | F2-D-16/10; bucket privado y path no autorizante |
 | `eventos_auditoria` | seguridad/custodio/auditor en mandato; sin payload | escritor de auditoría | denegado | denegado | Retención y lectores F2-D-11 |
@@ -78,6 +86,7 @@ La matriz es un techo para diseño, no aprobación institucional (F2-D-02/ARQ-D-
 ## 6. Control de escalamiento y acceso cruzado
 
 - Nunca aceptar `actor_id`, `rol`, `sede_id`, `organizacion_id`, `paciente_id` autorizado ni `request_id` como prueba de permiso; cada referencia es objeto a autorizar, no identidad.
+- `usuario_rol_sede.sede_id IS NULL`, ámbito no reconocido, FK huérfana o jerarquía sin resolver nunca se interpreta como acceso global: denegar y registrar conforme a política. La herencia de organización a sedes requeriría decisión y regla explícita de propagación, precedencia y revocación.
 - Impedir que un usuario se otorgue rol, cambie su ámbito, active una asignación global o modifique el aprobador. Cambios de roles requieren actor delegado y auditoría.
 - Verificar ownership/relación del paciente en servidor y base bajo la misma autoridad que realiza la consulta; aplicar autorización a listas, búsqueda, conteos, exports, Storage y errores para evitar inferencia de existencia.
 - Cambiar de sede o rol no conserva permisos en caché: invalidar cachés de autorización o usar TTL mínimo y revalidar escrituras sensibles.
@@ -94,4 +103,3 @@ La API genera un `request_id` único y lo propaga a RPC, auditoría y logs. Un r
 Probar directamente API/RPC/PostgREST/Storage, sin UI, como `anon`, usuario sin rol, rol vencido/revocado, recepción de otra sede, profesional sin relación, profesional con relación, administrador institucional, auditor fuera de mandato y service key solo en pruebas controladas. Casos negativos: enumeración por UUID, filtros/conteos, acceso intersede, modificación de paciente, cambios de `user_rol_sede`, `UPDATE estado`, URL ajena, tabla no listada, vista/función con owner privilegiado, conexión pool contaminada y JWT manipulado. Revisar grants además de RLS y asegurar toda tabla expuesta tiene política y prueba.
 
 Decisiones bloqueantes: F2-D-01/02/03/04/09/10/11/15/16/17/18/19; ARQ-D-15/16/17/19/20/21; T-01/02/04/06/08/10/11. Esta propuesta no crea políticas implementables.
-

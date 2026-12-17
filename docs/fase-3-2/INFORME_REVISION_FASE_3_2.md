@@ -9,7 +9,7 @@
 
 Se elaboró un modelo lógico candidato para PostgreSQL y Supabase self-hosted, con columnas/tipos propuestos, FKs, integridad, índices candidatos y una matriz conceptual RLS. Se completó con protocolos conceptuales de concurrencia, idempotencia, capacidad, historial clínico, Storage y auditoría. Los documentos mantienen explícitos los puntos no aprobados y las alternativas para evitar que una propuesta técnica se interprete como decisión institucional.
 
-La propuesta no está lista para convertirse íntegramente en migraciones. En particular, F2-D-15 bloquea la definición de ownership/visibilidad/unicidad de pacientes y las políticas RLS asociadas. También requieren cierre los roles/ciclo de cuentas, requisitos clínicos, documentos/conservación, reglas operativas de agenda/turnos y decisiones de implementación identificadas en Fase 2 y Arquitectura. Puede continuarse con revisión y refinamiento sin datos reales.
+La propuesta no está lista para convertirse íntegramente en migraciones. En particular, F2-D-15 bloquea la definición de ownership/visibilidad/unicidad de pacientes y las políticas RLS asociadas; F2-D-01/02 junto con ARQ-D-15/16 impiden determinar una jerarquía definitiva de ámbitos y asignaciones. También requieren cierre los roles/ciclo de cuentas, requisitos clínicos, documentos/conservación, reglas operativas de agenda/turnos y decisiones de implementación identificadas en Fase 2 y Arquitectura. Puede continuarse con revisión y refinamiento sin datos reales.
 
 ## 2. Documentos entregados
 
@@ -20,6 +20,8 @@ La propuesta no está lista para convertirse íntegramente en migraciones. En pa
 | `DISEÑO_SEGURIDAD_RLS.md` | Auth/JWT, ámbitos, separación administrativa/clínica, matriz RLS conceptual y defensa de privilegios/acceso cruzado. |
 | `DISEÑO_INTEGRIDAD_CONCURRENCIA_AUDITORIA.md` | Reserva bajo lock, deadline/expiración, cupo concurrente, idempotencia, estados, clínica/documentos y auditoría incluyendo rollback. |
 | `INFORME_REVISION_FASE_3_2.md` | Trazabilidad, decisiones, inconsistencias, riesgos, bloqueos y recomendación de continuidad. |
+
+Esta revisión actualiza los cinco documentos existentes; no agrega documentos.
 
 ## 3. Trazabilidad con Fase 2 y Fase 3.1
 
@@ -64,6 +66,20 @@ Se conservan las propuestas rectoras de una sesión simultánea por consultorio,
 5. **Capacidad y restricciones temporales:** se separan cupo agregado (lock/transacción), exclusiones de solapamiento (posible GiST) y conflictos sesión-bloqueo en distintas tablas (lock compartido). Ninguna restricción simple o semáforo se presenta como garantía completa.
 6. **Alcance conceptual frente a funcionalidades futuras:** no se añade facturación, portal, sistema de permisos dinámicos, tabla `historias_clinicas`, vínculo documental polimórfico ni PACS al núcleo por anticipación. Elementos rectores condicionales (vínculos de cuenta paciente/outbox) quedan sujetos a aprobación/caso real.
 
+### 6.1 Observaciones de la revisión y correcciones realizadas
+
+| Observación | Corrección documental |
+|---|---|
+| Seguridad enumera organización/establecimiento/sede, pero `usuario_rol_sede` solo representa sede; NULL podía leerse como global | Se declara `sede_id` obligatorio en esta asignación y NULL inválido/deny. Se documentan asignaciones tipadas con FKs reales como alternativas, se excluye ID polimórfico y se prohíbe herencia/global implícita. F2-D-01/02 y ARQ-D-15/16 continúan pendientes. |
+| El diccionario resumía `bloqueos_recursos` y `tipos_consulta` sin cubrir todos los atributos | Se incorporan fichas completas por columna con tipos, nulabilidad/defaults, claves/FK, cardinalidades, invariantes, sensibilidad, acceso/auditoría, índices candidatos y pendientes. Se confirma cobertura de entidades del modelo. |
+| Rectificación podía representarse de dos formas sin diferenciar alcance | Se comparan adenda en tabla diferenciada y nueva evolución autorreferenciada (`rectifica_id` apunta al original). Ambas preservan original, autoría, fecha y motivo. La opción y validez médica/legal siguen pendientes. |
+| Recepción mezclaba registro principal y eventos repetidos | Se establece `recepciones.turno_id UNIQUE` (0..1 por turno); transiciones siguen en `turno_estado_historial`. `eventos_recepcion` 1:N se documenta como entidad condicional para secuencias independientes, con campos, acceso, auditoría y prohibición de duplicar transiciones. Materializarla requiere aprobación operativa. |
+| FKs separadas podían sugerir integridad completa entre agenda y sesión | Se enumeran invariantes de pertenencia/origen, coincidencia de profesional/sede/especialidad, consultorio dentro de sede, tipo válido, vigencias y horarios. Se aclara que las FKs individuales no verifican coherencia cruzada; exige FK compuesta cuando viable o validación transaccional. |
+| Snapshots de turno estaban descritos genéricamente | Se separan FKs operativas y valores históricos: profesional, especialidad, sede, consultorio, tipo y rango programado; modalidad/duración y etiquetas quedan condicionadas por necesidad. Se define el efecto de cambios/desactivación y la inmutabilidad, sin usar snapshots para autorizar. |
+| Tipos de sesión y origen de sesión podían contradecir catálogo/agenda | Se alinea `tipos_consulta` con referencias de sesión/turno del rector; agenda solo lo referiría si se aprueba. La procedencia bloque/excepción se valida contra la misma agenda; coexistencia solo si la excepción refina el bloque explícitamente. |
+
+La revisión cruzada mantiene nombres y relaciones consistentes. `establecimientos`, esquemas alternativos de asignación, `adendas` (si no se elige autorreferencia), `eventos_recepcion`, portal/outbox y otras alternativas permanecen condicionados/no aprobados; los nombres conceptuales no equivalen a tablas autorizadas.
+
 No se modificaron las fuentes para resolver contradicciones: cualquier discrepancia normativa se conserva como dependencia del documento rector y registro de decisiones autorizadas.
 
 ## 7. Riesgos técnicos pendientes
@@ -76,6 +92,10 @@ No se modificaron las fuentes para resolver contradicciones: cualquier discrepan
 - Tipos/constraints de datos identificatorios requieren threat model de cifrado, búsqueda, rotación, unicidad y minimización; indexar documentos civiles amplía impacto de filtración.
 - Forma clínica, firma, adendas, acceso de representantes/menores, auditoría, retención y eliminación requieren validación médica, jurídica y de privacidad.
 - La API, gateway, red, secretos, entorno Ubuntu, copias, RPO/RTO y responsable operativo están pendientes; un modelo lógico no prueba seguridad de despliegue.
+- Aunque se definieron alternativas seguras para roles por ámbito, falta escoger un modelo institucional de jerarquía y autoridad; hasta entonces no se debe resolver asignación por herencia ni permitir alcance global.
+- La coherencia entre FK de agenda/sesión puede requerir FKs compuestas con claves únicas de soporte o funciones transaccionales; diseño exacto y coste deben verificarse contra el esquema/versiones objetivo.
+- La representación de adendas continúa abierta: no se eligió entre nueva evolución con `rectifica_id` y tabla separada `adendas`; clínica, legal, firma y validez deben resolver F2-D-18/19/ARQ-D-19/D-11.
+- `eventos_recepcion` es propuesta condicional: falta confirmar si los eventos repetidos requieren historial dedicado y definir tipos, correcciones, lectores y retención; el registro principal es 0..1 por turno y las transiciones quedan en `turno_estado_historial`.
 
 ## 8. Bloqueos y condiciones para Fase 3.3
 
@@ -93,5 +113,6 @@ Se inspeccionaron el estado Git inicial, rama/HEAD y los documentos rectores/de 
 
 El texto visible de la solicitud termina en “sin conceder acceso clínico indiscrimin…”. El análisis cubre identidad compartida entre sedes, segmentación de datos y prohibición de inferir autorización clínica; no se presupone contenido adicional no recibido.
 
-No se ejecutaron SQL, migraciones, instalaciones, servicios, pruebas de base, Docker ni despliegues. El documento describe pruebas futuras, no resultados.
+El estado Git inicial de esta revisión era: rama `feature/sigta-fase3-preparacion`, HEAD `70e056cfa3eebe51027d0a83778e31b75850f9a7`; seis modificaciones preexistentes en `docs/fase-3/` y directorio preexistente sin seguimiento `docs/fase-3-1/`. Se preservaron. Esta revisión se limita a los cinco documentos de `docs/fase-3-2/`; no se modificaron fuentes rectoras ni otras fases.
 
+No se ejecutaron SQL, migraciones, instalaciones, servicios, pruebas de base, Docker ni despliegues. El documento describe pruebas futuras, no resultados. La revisión editorial no cierra decisiones institucionales ni autoriza Fase 3.3.

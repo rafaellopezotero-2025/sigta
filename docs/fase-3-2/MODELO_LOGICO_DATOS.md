@@ -33,7 +33,7 @@ La ubicación del turno, atención o empleo del profesional no otorga acceso al 
 | `organizaciones`–`sedes` | 1:N | `sedes.organizacion_id` requerido si se confirma el nivel organizativo rector. |
 | Geografía provincia–departamento–localidad | 1:N en cada nivel | Código/fuente se fija con F2-D-07/ARQ-D-13; no usar geografía como ámbito de autorización. |
 | `auth.users`–`perfiles_usuario` | 1:0..1 | `perfiles_usuario.user_id` PK/FK a Auth; altas/bajas pasan por flujo confiable. |
-| `perfiles_usuario`–`usuario_rol_sede`–`roles` | M:N temporal | Asignación tiene actor autorizante, ámbito, vigencia y estado; no autoasignación. |
+| `perfiles_usuario`–asignación–`roles` | M:N temporal | `usuario_rol_sede` cubre exclusivamente asignaciones por sede. Otros tipos de ámbito se representan según § 4.1, sin interpretar `sede_id NULL` como global. |
 | `pacientes`–contactos/coberturas/identificadores | 1:N | Datos opcionales y sujetos a minimización; ownership/visibilidad depende F2-D-15. |
 | `profesionales`–`especialidades` | M:N temporal | Asociación `profesional_especialidad`; habilitación y fuentes F2-D-05/06. |
 | Profesional/agenda/sede/especialidad | 1:N agenda; agenda pertenece a cada contexto aprobado | Asociación profesional-sede independiente de agenda queda F2-D-17. |
@@ -41,9 +41,10 @@ La ubicación del turno, atención o empleo del profesional no otorga acceso al 
 | `agenda_sesiones`–`turnos` | 1:N acotada por capacidad | Turno siempre FK a sesión, nunca FK sustituta directa a agenda. |
 | `pacientes`–`turnos` | 1:N | Reglas de incompatibilidad/duplicado requieren aprobación. |
 | `turnos`–historial | 1:N append-only | Toda transición autorizada deja evento. |
-| Turno–recepción / turno–atención | 1:0..1 cada una | Atención sin turno solo por flujo aprobado; una atención deriva como máximo de un turno. |
+| Turno–recepción / turno–atención | 1:0..1 cada una | Recepción es ficha operativa única; atención sin turno solo por flujo aprobado. |
+| `recepciones`–`eventos_recepcion` | 1:N (entidad condicional propuesta) | Eventos repetidos de llegada/llamado solo si se aprueba; no duplican transiciones de `turno_estado_historial`. |
 | `atenciones`–`evoluciones` | 1:N | Evolución pertenece a paciente implícito por atención y tiene autor. |
-| Evolución–adenda | 1:N | Rectifica sin sobrescribir; estructura/firma pendiente F2-D-18/19. |
+| Evolución–rectificación | 1:N lógica | Adenda conserva el original; dos representaciones físicas candidatas, sin elegir por pendientes clínicos/legales (§ 4.5). |
 | Paciente–documento; atención–documento | paciente 1:N requerido; atención 1:0..N opcional | Asociación directa evolución/evento pendiente F2-D-16. |
 | Actor/recurso–auditoría | 1:N lógico | Referencias auditables pueden ser opacas; no FK con cascada que borre evidencia. |
 
@@ -58,7 +59,9 @@ El detalle de columnas está en `DICCIONARIO_DATOS.md`. Los índices indicados s
 - `provincias`, `departamentos`, `localidades`: FKs jerárquicas y UQ de código únicamente conforme a fuente oficial/licenciada y ámbito de catálogo.
 - `perfiles_usuario(user_id, nombre, apellido, activo, ultimo_acceso, ...)`: PK/FK `auth.users(id)`. No guardar contraseñas, tokens ni privilegios mutables en metadata Auth.
 - `roles(id, codigo, nombre, descripcion, sistema)`: UQ `codigo`; catálogo exacto pendiente F2-D-02/ARQ-D-16.
-- `usuario_rol_sede(id, user_id, rol_id, sede_id NULL, vigente_desde, vigente_hasta NULL, asignado_por, estado, motivo, ...)`: FKs perfil/rol/sede/actor; check de vigencia; `sede_id NULL` solo para asignaciones globales expresamente aprobadas. Índices por usuario/estado/vigencia y ámbito.
+- `usuario_rol_sede(id, user_id, rol_id, sede_id, vigente_desde, vigente_hasta NULL, asignado_por, estado, motivo, ...)` representa exclusivamente el ámbito sede; `sede_id` es obligatorio. Una fila con ámbito nulo, incompleto, desconocido o jerárquicamente incoherente se rechaza/deniega; NULL nunca representa globalidad ni herencia.
+- F2-D-01/F2-D-02 y ARQ-D-15/16 mantienen pendiente jerarquía y autoridad. Alternativas no seleccionadas: (a) relaciones de asignación separadas por organización, establecimiento y sede, cada una con FK real; (b) asignación con discriminador de ámbito y FK tipada explícita para ese tipo, exactamente una válida, con jerarquía comprobada; o (c) entidad de asignación de ámbitos con relaciones tipadas. Evitar `ambito_tipo + ambito_id` sin FK. `establecimientos` no se materializa sin aprobación. Un ámbito global, si se autoriza expresamente, requiere representación explícita distinta, autoridad, motivo, vigencia y auditoría; no surge de NULL.
+- La API/RLS verifica tipo conocido, FK existente, entidad activa, jerarquía y vigencia. Ante ausencia o inconsistencia: deny. No se selecciona patrón ni regla de herencia.
 
 ### 4.2 Pacientes, personal y prestación
 
@@ -71,12 +74,13 @@ El detalle de columnas está en `DICCIONARIO_DATOS.md`. Los índices indicados s
 
 ### 4.3 Agenda y turnos
 
-- `agendas`: FK profesional/sede/especialidad; vigencia; duración configurada; estado. No almacena reservas/capacidad de sesión.
+- `agendas`: FK profesional/sede/especialidad; vigencia; duración configurada; estado. No almacena reservas/capacidad de sesión. La relación profesional-sede fuera de agenda queda F2-D-17.
 - `agenda_bloques`: FK agenda; día ISO, horas civiles, vigencias y regla explícita de cruce de medianoche; validación de intervalo local y DST durante materialización.
 - `agenda_excepciones`: FK agenda; rango, tipo apertura/cambio/cierre, motivo, actor y aprobador; cambios no mutan sesiones ocupadas en silencio.
-- `agenda_sesiones`: FK agenda y opcionales a bloque/excepción; FKs profesional/especialidad/sede/consultorio/tipo; `inicio`/`fin timestamptz`; capacidad ordinaria y máximo sobreturnos no negativos; modo/estado/version. Check `fin > inicio`; origen consistente; `consultorio_id` nullable solo con modalidad sin espacio autorizada. Proteger solapamientos por profesional/consultorio entre sesiones activas. La exclusión con bloqueos en otra tabla requiere función transaccional y lock compartido, no una exclusión local.
-- `bloqueos_recursos`: FK a sede/contexto y referencia exactamente a profesional XOR consultorio; rango `timestamptz`, causa/estado/actor. Check XOR y rango válido. Conflicto con sesiones se verifica en operación transaccional común.
-- `turnos`: FK obligatoria a sesión y paciente; snapshots protegidos de horario, profesional, sede, especialidad/tipo; tipo de cupo, estado, vencimiento, actor creador, versión, motivo, enlaces `reprograma_de/a`. Los snapshots deben ser coherentes al insertar y luego no reescribirse por cambios de catálogo/sesión. Check de `pendiente` y deadline; FKs de reprogramación sin cascada.
+- `tipos_consulta`: catálogo de clasificación operativa referenciado por sesiones y turnos; código/nombre, duración sugerida opcional, modalidad/estado. La agenda solo lo referencia si un requisito aprobado lo demanda. No almacenar diagnóstico ni asumir que etiqueta es visible a recepción. Ver diccionario.
+- `agenda_sesiones`: FK agenda y procedencia coherente: bloque recurrente o excepción según flujo; una sesión manual no se deduce de FKs de origen nulas. Si ambos IDs de origen se usan a la vez, debe significar que la excepción refina ese bloque y validarse explícitamente. FKs profesional/especialidad/sede/consultorio/tipo; `inicio`/`fin timestamptz`; capacidad ordinaria y máximo sobreturnos no negativos; modo/estado/version. Check `fin > inicio`; `consultorio_id` nullable solo con modalidad sin espacio autorizada. Al materializar, comparar contexto agenda/bloque/excepción con profesional, sede, especialidad y duración de la sesión; verificar consultorio de la misma sede, tipo activo y vigencias. FKs individuales no aseguran esas igualdades cruzadas. Proteger solapamientos por profesional/consultorio entre sesiones activas. La exclusión con bloqueos en otra tabla requiere función transaccional y lock compartido, no una exclusión local.
+- `bloqueos_recursos`: FK a recurso exacto (profesional XOR consultorio) y contexto/sede coherente; rango `timestamptz`, causa/estado/actor. Check XOR y rango válido. Conflicto con sesiones se verifica en operación transaccional común. Entidad y atributos en diccionario.
+- `turnos`: FK obligatoria a sesión y paciente; FKs operativas de contexto (`profesional_id`, `sede_id`, `especialidad_id`, `consultorio_id` condicional, `tipo_consulta_id`) y snapshots temporales obligatorios `inicio_programado`/`fin_programado`; modalidad/duración y etiquetas son snapshots opcionales justificados en el diccionario. Incluye tipo de cupo, estado, vencimiento, actor creador, versión, motivo y enlaces `reprograma_de/a`. Al insertar, validar que referencias y tiempos coincidan con `agenda_sesiones`; conservar el contexto del momento de reserva. Valores de snapshot son inmutables después de crear el turno; cambios se expresan mediante cancelación/reprogramación y nuevo turno. El ID FK preserva identidad referencial, no el nombre histórico; snapshots textuales solo si hay necesidad de presentación probada y minimizada. Check de `pendiente` y deadline; FKs de reprogramación sin cascada. Ver diccionario.
 - `claves_idempotencia`: unique `(actor_id, operacion, clave)`; hash semántico, resultado mínimo y estado. Evitar incluir PHI en clave/resultado. Reuso con payload distinto devuelve conflicto.
 - `turno_estado_historial`: FK turno; estado anterior/nuevo, instante, actor/sistema, motivo, `request_id`; solo inserción por operación autorizada.
 - `permisos_sobreturno` y `usos_sobreturno`: permiso con ámbito/cupo/vigencia/aprobador; cada uso enlaza turno/sesión/actor/motivo. Cuota y capacidad se consumen bajo locks coordinados; no borrar ledger.
@@ -84,9 +88,10 @@ El detalle de columnas está en `DICCIONARIO_DATOS.md`. Los índices indicados s
 
 ### 4.4 Atención clínica, documentos y auditoría
 
-- `recepciones`: PK UUID; FK única a turno; llegada/llamado, estado operativo, actor; no notas clínicas. Índices por turno y cola `(sede, estado, llegada)` si sede se obtiene o denormaliza de forma consistente.
+- `recepciones`: PK UUID; `turno_id` UNIQUE/FK (un turno tiene 0..1 ficha vigente); marcas actuales de llegada/llamado y actor responsable según política. La unicidad impide múltiples registros principales. Las transiciones del turno siguen exclusivamente en `turno_estado_historial`.
+- `eventos_recepcion` (propuesta condicional, no aprobada): relación 1:N desde la ficha para secuencias repetidas de llegada/llamado u otros eventos operativos que no sean transiciones del turno. Candidato: UUID, FK `recepcion_id`, tipo, instante, actor, `request_id` y datos complementarios mínimos. Su creación depende de justificar el historial detallado; no replica `turno_estado_historial` ni auditoría general.
 - `atenciones`: paciente/profesional/sede; `turno_id` nullable unique; inicio/fin/estado. Verificar coherencia paciente/sede/profesional con turno al crear. Atención sin turno solo por flujo aprobado.
-- `evoluciones`: FK atención/autor, fecha, contenido según decisión clínica, tipo/estado, `rectifica_id` opcional. No edición destructiva tras cierre/firma; firmas y estados requieren F2-D-18/19.
+- `evoluciones`: FK atención/autor, fecha, contenido según decisión clínica y estado. Dos opciones de rectificación: (a) tabla separada `adendas` con FK a evolución original; o (b) nueva fila `evoluciones` con `rectifica_id` apuntando a la evolución original y clase/tipo de registro que identifique la adenda. En ambos casos se preservan contenido original, autoría, fecha de creación/cierre y relación; rectificación exige autor, instante y motivo. No mutar el contenido original después del cierre/firma. El nombre físico/campos y validez clínica/legal siguen F2-D-18/19, ARQ-D-19 y D-11.
 - `documentos_clinicos`: paciente obligatorio, atención nullable, metadatos (bucket/path opacos, nombre con exposición controlada, MIME detectado, tamaño, SHA-256, categoría, versión/estado, autor/fechas). Path UQ si aplica y no contiene PII; bucket privado. No URL pública. `evolucion_id` no se agrega mientras F2-D-16 no decida.
 - `eventos_auditoria`: eventos de cambios administrativos/operativos y resultado; append-only y minimizados. `request_id` UUID/identificador de correlación; no guardar contenido clínico, tokens ni valores de entrada.
 - `eventos_acceso_clinico`: entidad distinta de auditoría general, para lectura/detalle/vista previa/emisión URL/descarga/exportación; actor, paciente/recurso, sede, propósito permitido, `request_id`, resultado/instante. No afirmar que emisión de URL prueba descarga.
@@ -112,12 +117,30 @@ Las entidades adicionales `cuentas_paciente`/`vinculos_cuenta_paciente` del rect
 - Se mantiene agenda administrativa y clínica en dominios distintos; recepción no requiere grants a tablas clínicas.
 - Se mantiene documento clínico con paciente obligatorio y atención opcional; no se elige vínculo a evolución ni se incorpora relación polimórfica (F2-D-16).
 - Se mantiene consultorio como recurso único de sesión simultánea propuesta para MVP; sesión grupal conserva capacidad propia, sin capacidad compartida entre sesiones.
+- La recepción es 0..1 agregado operativo por turno; `turno_estado_historial` conserva transiciones; no se duplica cada evento salvo requisito de secuencia distinto aprobado.
+- Referencias de turno y snapshots históricos se separan: FKs identifican entidades relacionadas; horarios programados guardan valores del momento de reserva. Los snapshots no cambian al editar agenda o catálogo.
 - Auditoría general y acceso clínico son conceptos/tablas separados según el rector; cada una con propósito, lectores y retención por aprobar.
 - La alternativa de identidad/propiedad de paciente queda abierta: modelar una sola estrategia antes de resolver F2-D-15 implicaría anticipar una decisión de alcance y producir políticas RLS potencialmente inseguras.
+
+### 6.1 Alternativas para rectificación de evoluciones
+
+Se requiere preservar el registro clínico original y toda su procedencia. No se escoge una representación física mientras sigan pendientes F2-D-18/19, ARQ-D-19 y la validación legal/médica.
+
+| Criterio | A. Adenda como registro diferenciado | B. Nueva evolución autorreferenciada |
+|---|---|---|
+| Forma/relación | Tabla candidata `adendas`, FK a evolución original, FK a autor; registra fecha y motivo | Nueva fila `evoluciones`; `rectifica_id` apunta a la evolución original y un tipo/clase la identifica |
+| Ventajas | Semántica explícita y posibilidad de permisos, firma/retención diferenciados | Reutiliza entidad/ciclo de vida, autoría y atención de evoluciones |
+| Desventajas | Tabla y joins adicionales; definir cardinalidad, estructura y alcance de firma | Distinguir nota asistencial de rectificación; controlar ciclos y múltiples rectificaciones |
+| Integridad referencial | FK RESTRICT al original y autor; validar relación con misma atención/paciente | Auto-FK RESTRICT; validar que destino exista y pertenezca al contexto clínico permitido |
+| Trazabilidad y auditoría | Relación visible a original; cada alta y acceso se audita | Relación desde rectificación al original; debe poder consultarse también desde el original; cada alta/acceso se audita |
+| Inmutabilidad del original | Original cerrado conserva contenido, autor, fecha y firma; adenda se agrega | Igual; nueva fila no altera original cerrado, autor, fecha ni firma |
+| Complejidad de consultas | Consultas explícitas con join a `adendas`; separación más clara | Consulta de cadena/descendientes requiere autorreferencia y prevención de ciclos |
+| Firma/validez documental | Definir si adenda tiene firma propia, referencia la firma original o ambas | Definir si nueva evolución rectificatoria tiene tipo/firma propia y cómo se exhibe junto al original |
+
+En cualquiera de las opciones, se crea un registro nuevo; la referencia conserva autor, fecha/hora y motivo de rectificación y la interfaz presenta el original y su relación. No sobrescribir ni borrar silenciosamente un registro cerrado. La elección, cardinalidad, firma y validez clínica/legal siguen pendientes (F2-D-18/F2-D-19, ARQ-D-19 y D-11).
 
 ## 7. Puertas para transformar la propuesta en DDL
 
 Bloquean el DDL que dependa de ellas: F2-D-01/ARQ-D-15 (organización/sedes); F2-D-02/03/ARQ-D-16 (roles y cuenta); F2-D-04/15/ARQ-D-17 (identificación, ownership y duplicidad); F2-D-05/06 (credenciales y especialidades); F2-D-07/ARQ-D-13 (geografía); F2-D-08/19 (cobertura); F2-D-09 (contacto/comunicación); F2-D-10/11/ARQ-D-20/21 (retención y auditoría); F2-D-13/14 (consultorios y sesiones); F2-D-16 (documentos); F2-D-18/19/ARQ-D-19 (clínica); y decisiones técnicas T-01…T-11 para versión, RPC, auditoría, Storage, backups y concurrencia.
 
 La aprobación de este documento no equivale a resolver esas decisiones ni autoriza migraciones, código, datos reales o despliegue.
-
