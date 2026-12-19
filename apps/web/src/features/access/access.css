@@ -1,0 +1,83 @@
+.access-page {
+  min-height: calc(100vh - 153px);
+  display: grid;
+  place-items: center;
+  padding: 48px 0;
+}
+
+.access-panel {
+  width: min(100%, 940px);
+  display: grid;
+  grid-template-columns: .92fr 1.08fr;
+  overflow: hidden;
+  border: 1px solid #dce8e1;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 18px 55px #244e3c10;
+}
+
+.access-intro {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 460px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 45px;
+  padding: 42px;
+  color: #fff;
+  background: linear-gradient(145deg, #185645, #28765e);
+}
+
+.access-intro-mark .brand-mark {
+  width: 44px;
+  height: 44px;
+  color: #205e4a;
+  background: #e0f3e8;
+  box-shadow: none;
+}
+
+.access-intro-copy { position: relative; z-index: 1; margin-bottom: 36px; }
+.access-kicker { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.access-intro .access-kicker { color: #d0eadb; }
+.access-intro-title { margin: 10px 0 12px; font: 700 clamp(40px, 5vw, 58px)/1.05 'Manrope', 'Segoe UI', sans-serif; letter-spacing: -.06em; }
+.access-intro-description { max-width: 290px; margin: 0; color: #e0f1e7; font-size: 17px; line-height: 1.5; }
+.access-pattern { position: absolute; z-index: -1; width: 340px; height: 340px; right: -155px; bottom: -135px; }
+.access-pattern span { position: absolute; inset: 0; border: 1px solid #b5dfc94d; border-radius: 50%; }
+.access-pattern span:nth-child(2) { inset: 25px; }
+.access-pattern span:nth-child(3) { inset: 50px; }
+
+.access-form-area { padding: clamp(28px, 5vw, 52px); }
+.access-form-heading { margin-bottom: 27px; }
+.access-form-heading .access-kicker { color: #36765f; }
+.access-form-heading h1 { margin: 8px 0 8px; font-size: clamp(32px, 4vw, 43px); letter-spacing: -.055em; }
+.access-form-heading > p:last-child { margin: 0; color: #526a60; font-size: 15px; line-height: 1.5; }
+.access-fields { display: grid; gap: 19px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.access-field { display: grid; gap: 7px; }
+.access-field label { color: #263f35; font-size: 14px; font-weight: 650; }
+.access-input-wrap { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 12px; border: 1px solid #bccdc3; border-radius: 11px; color: #506b5f; background: #fff; }
+.access-input-wrap:focus-within { border-color: #267455; outline: 3px solid #a7d8bf; outline-offset: 2px; }
+.access-input-wrap:has(input[aria-invalid='true']) { border-color: #b43c39; }
+.access-input-wrap input { width: 100%; min-width: 0; padding: 12px 0; border: 0; outline: 0; background: transparent; color: #193b35; font: inherit; font-size: 15px; }
+.access-input-wrap input::placeholder { color: #66776e; }
+.access-input-wrap svg { flex-shrink: 0; }
+.access-visibility { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border: 0; border-radius: 7px; color: #456253; background: transparent; cursor: pointer; }
+.access-visibility:hover { background: #eaf4ee; }
+.access-visibility:focus-visible, .access-submit:focus-visible { outline: 3px solid #42916d; outline-offset: 3px; }
+.access-error { margin: 0; color: #a32a28; font-size: 13px; line-height: 1.4; }
+.access-submit { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; margin-top: 3px; border: 0; border-radius: 11px; background: #216b50; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.access-submit:hover { background: #18563e; }
+.access-fields:disabled { opacity: .75; }
+.access-notice { min-height: 20px; margin: 13px 0 0; color: #476458; font-size: 13px; line-height: 1.5; }
+
+@media (max-width: 720px) {
+  .access-page { min-height: auto; padding: 28px 0; }
+  .access-panel { grid-template-columns: 1fr; max-width: 480px; border-radius: 19px; }
+  .access-intro { min-height: 0; flex-direction: row; justify-content: flex-start; align-items: flex-start; gap: 14px; padding: 22px; }
+  .access-intro-copy { margin: 0; }
+  .access-intro .access-kicker { font-size: 9px; }
+  .access-intro-title { margin: 3px 0; font-size: 27px; }
+  .access-intro-description { font-size: 13px; }
+  .access-form-area { padding: 25px 22px; }
+}
